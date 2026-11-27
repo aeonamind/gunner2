@@ -49,6 +49,14 @@ Ví dụ 6 người: 6 → 4 → 3 → 2 → 🥊 (4 vòng). Thứ hạng mỗi 
 Người bị loại thành 👻 hồn ma: bay tới gần người đang chơi và bấm chuột để **"Hù!"** thổi văng họ
 (vòng Thủ Thành thì nhập hồn quái được). Logic nằm ở `shared/cup.ts`, test ở `shared/test/cup.test.ts`.
 
+## Đồ họa 3D
+
+Mặc định game vẽ bằng **Three.js** (`client/src/three/`): mọi mô hình (nhân vật, quái, cột kẹo, hố, gạch bông, đảo…) đều tạo bằng code, không cần file asset.
+Chọn ngoại hình 🍬 **Kẹo Dẻo** hoặc 🥟 **Bánh Bao** ở menu hoặc trong sảnh chờ. Máy yếu thì thêm `?2d` vào link để dùng bản 2D (Phaser) cũ.
+
+**Chống lag:** client tự dự đoán chuyển động của chính mình (`shared/predict.ts`, dùng đúng công thức của server), bấm phím là chạy ngay;
+khi snapshot về thì đối chiếu theo số thứ tự input (`ack`) và kéo lệch về từ từ. Người chơi khác và quái vẫn được làm mượt theo snapshot.
+
 ## Đồ họa & âm thanh
 
 Sprite, bản đồ và âm thanh lấy từ Gunner 1 (Unity). Script `tools/build-assets.mjs` cắt phần trong suốt của

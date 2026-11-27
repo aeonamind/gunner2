@@ -446,3 +446,20 @@ button.small {
   font-weight: 900;
   letter-spacing: 2px;
 }
+
+/* ───── 3D: chọn ngoại hình, nhãn tên, chữ bay ───── */
+.skin-pick { display: flex; gap: 8px; justify-content: center; margin: 8px 0; }
+.skin-pick button { flex: 1; opacity: 0.55; white-space: nowrap; }
+.skin-pick button.on { opacity: 1; outline: 2px solid #ffd54f; }
+#game canvas { display: block; }
+.labels3d { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 1; }
+.label3d, .popup3d { position: absolute; left: 0; top: 0; white-space: nowrap; will-change: transform; }
+.label3d { text-align: center; font: 700 13px system-ui, sans-serif; text-shadow: 0 1px 2px #000, 0 0 3px #000; }
+.label3d small { display: block; font-size: 10px; letter-spacing: -1px; }
+.label3d i { display: block; width: 44px; height: 5px; margin: 2px auto 0; background: #0008; border-radius: 3px; overflow: hidden; }
+.label3d i.boss { width: 110px; height: 8px; }
+.label3d i span { display: block; height: 100%; background: #ff5252; }
+.popup3d { font: 900 20px system-ui, sans-serif; -webkit-text-stroke: 1px #2b1d2e; text-shadow: 0 2px 0 #2b1d2e; }
+
+body { user-select: none; -webkit-user-select: none; }
+input { user-select: text; }

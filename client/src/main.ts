@@ -1,13 +1,24 @@
 import type { Room } from "@colyseus/sdk";
-import Phaser from "phaser";
 import type { WelcomeMsg } from "../../shared/protocol";
-import { GameScene } from "./GameScene";
+import { isSkin, type Skin } from "../../shared/config";
 import { createRoom, joinRoom } from "./net";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const nameInput = $<HTMLInputElement>("name");
 const codeInput = $<HTMLInputElement>("code");
 const errorEl = $("menu-error");
+
+// Ngoại hình 3D: chọn ở menu (gửi kèm khi vào phòng) hoặc trong sảnh chờ
+let skin: Skin = isSkin(localStorage.getItem("gunner2.skin")) ? (localStorage.getItem("gunner2.skin") as Skin) : "gummy";
+let currentRoom: Room | null = null;
+function setSkin(next: Skin) {
+  skin = next;
+  localStorage.setItem("gunner2.skin", next);
+  for (const b of document.querySelectorAll<HTMLButtonElement>(".skin-pick button")) b.classList.toggle("on", b.dataset.skin === next);
+  currentRoom?.send("skin", { skin: next });
+}
+for (const b of document.querySelectorAll<HTMLButtonElement>(".skin-pick button")) b.onclick = () => isSkin(b.dataset.skin) && setSkin(b.dataset.skin);
+setSkin(skin);
 
 // Nhớ tên lần trước; link mời ?room=ABCD tự điền mã phòng
 nameInput.value = localStorage.getItem("gunner2.name") ?? "";
@@ -25,8 +36,9 @@ async function enter(join: () => Promise<Room>) {
     room.onMessage("snap", () => {});
     const welcome = await new Promise<WelcomeMsg>((resolve) => room.onMessage("welcome", resolve));
     $("menu").hidden = true;
-    history.replaceState(null, "", `?room=${welcome.code}`);
-    startGame(room, welcome);
+    history.replaceState(null, "", `?room=${welcome.code}${new URLSearchParams(location.search).has("2d") ? "&2d" : ""}`);
+    currentRoom = room;
+    await startGame(room, welcome);
   } catch (err) {
     console.error(err);
     const msg = err instanceof Error ? err.message : String(err);
@@ -38,25 +50,41 @@ async function enter(join: () => Promise<Room>) {
   }
 }
 
-$("btn-create").onclick = () => enter(() => createRoom(nameInput.value.trim()));
+$("btn-create").onclick = () => enter(() => createRoom(nameInput.value.trim(), skin));
 $("btn-join").onclick = () => {
   if (codeInput.value.trim().length < 4) {
     errorEl.textContent = "Nhập mã phòng 4 ký tự.";
     return;
   }
-  enter(() => joinRoom(codeInput.value, nameInput.value.trim()));
+  enter(() => joinRoom(codeInput.value, nameInput.value.trim(), skin));
 };
 codeInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter") $("btn-join").click();
 });
 
-function startGame(room: Room, welcome: WelcomeMsg) {
-  const game = new Phaser.Game({
-    type: Phaser.AUTO,
-    parent: "game",
-    backgroundColor: "#101216",
-    scale: { mode: Phaser.Scale.RESIZE, width: window.innerWidth, height: window.innerHeight },
-    antialias: true,
-  });
-  game.scene.add("game", GameScene, true, { room, map: welcome.map, me: welcome.you, code: welcome.code });
+/** Mặc định vẽ 3D; thêm ?2d vào link để dùng bản 2D cũ (máy yếu). */
+async function startGame(room: Room, welcome: WelcomeMsg) {
+  const use2d = new URLSearchParams(location.search).has("2d") || !hasWebGL();
+  if (use2d) {
+    const [{ default: Phaser }, { GameScene }] = await Promise.all([import("phaser"), import("./GameScene")]);
+    const game = new Phaser.Game({
+      type: Phaser.AUTO,
+      parent: "game",
+      backgroundColor: "#101216",
+      scale: { mode: Phaser.Scale.RESIZE, width: window.innerWidth, height: window.innerHeight },
+      antialias: true,
+    });
+    game.scene.add("game", GameScene, true, { room, map: welcome.map, me: welcome.you, code: welcome.code });
+    return;
+  }
+  const { Game3D } = await import("./three/Game3D");
+  new Game3D($("game"), room, welcome.you, welcome.code, welcome.map);
+}
+
+function hasWebGL() {
+  try {
+    return !!document.createElement("canvas").getContext("webgl2");
+  } catch {
+    return false;
+  }
 }

@@ -17,10 +17,10 @@ function serverUrl(): string {
 
 const client = new Client(serverUrl());
 
-export function createRoom(name: string): Promise<Room> {
-  return client.create(ROOM_NAME, { name });
+export function createRoom(name: string, skin: string): Promise<Room> {
+  return client.create(ROOM_NAME, { name, skin });
 }
 
-export function joinRoom(code: string, name: string): Promise<Room> {
-  return client.joinById(normalizeRoomCode(code), { name });
+export function joinRoom(code: string, name: string, skin: string): Promise<Room> {
+  return client.joinById(normalizeRoomCode(code), { name, skin });
 }

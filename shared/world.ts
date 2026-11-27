@@ -26,6 +26,7 @@ import {
   type CurseType,
   type GameMode,
   type RoundKind,
+  type Skin,
   type EnemyType,
   type ShopItemId,
   type UpgradeType,
@@ -110,6 +111,9 @@ export interface Player {
   ready: boolean;
   /** Báo Thủ Cup: đã bị loại, chỉ còn bay xem bằng hồn ma. */
   spectator: boolean;
+  skin: Skin;
+  /** Số thứ tự input mới nhất server đã nhận (client dùng để dự đoán chuyển động). */
+  inputSeq: number;
 }
 
 export interface Enemy {
@@ -321,6 +325,8 @@ export function addPlayer(w: World, id: string, name = "Gunner", pos?: Vec): Pla
     emoteCd: 0,
     ready: false,
     spectator: false,
+    skin: w.players.size % 2 ? "bun" : "gummy",
+    inputSeq: 0,
   };
   w.players.set(id, p);
   w.stats[id] ??= emptyStats();
@@ -339,10 +345,11 @@ export function removePlayer(w: World, id: string) {
   checkGameOver(w);
 }
 
-export function setInput(w: World, id: string, input: Partial<PlayerInput>) {
+export function setInput(w: World, id: string, input: Partial<PlayerInput> & { seq?: number }) {
   const p = w.players.get(id);
   if (!p) return;
   const i = p.input;
+  if (typeof input.seq === "number" && Number.isSafeInteger(input.seq) && input.seq > p.inputSeq) p.inputSeq = input.seq;
   if (typeof input.mx === "number" && Number.isFinite(input.mx)) i.mx = clamp(input.mx, -1, 1);
   if (typeof input.my === "number" && Number.isFinite(input.my)) i.my = clamp(input.my, -1, 1);
   if (typeof input.aim === "number" && Number.isFinite(input.aim)) i.aim = input.aim;
@@ -1393,12 +1400,12 @@ function checkGameOver(w: World) {
 
 // ───────────────────────────── Va chạm đơn giản ─────────────────────────────
 
-function keepInArena(w: World, o: Vec, r: number) {
+export function keepInArena(w: World, o: Vec, r: number) {
   o.x = clamp(o.x, r, w.map.width - r);
   o.y = clamp(o.y, r, w.map.height - r);
 }
 
-function pushOut(o: Vec, r: number, c: Circle) {
+export function pushOut(o: Vec, r: number, c: Circle) {
   const d = dist(o, c);
   const min = r + c.r;
   if (d >= min) return;

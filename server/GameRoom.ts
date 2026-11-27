@@ -1,6 +1,6 @@
 import { Room, type Client } from "colyseus";
 import { computeAwards, revealCurses, type Award, type CurseReveal } from "../shared/awards";
-import { MAX_PLAYERS, TICK_RATE } from "../shared/config";
+import { MAX_PLAYERS, TICK_RATE, isSkin } from "../shared/config";
 import { makeSnapshot, type BuyErrorMsg, type BuyMsg, type WelcomeMsg } from "../shared/protocol";
 import {
   addPlayer,
@@ -24,6 +24,7 @@ export interface CreateOptions {
 
 export interface JoinOptions {
   name?: string;
+  skin?: string;
 }
 
 /**
@@ -66,6 +67,11 @@ export class GameRoom extends Room {
       setReady(this.world, client.sessionId, msg?.ready !== false);
     });
 
+    this.onMessage("skin", (client: Client, msg: { skin?: unknown }) => {
+      const p = this.world.players.get(client.sessionId);
+      if (p && isSkin(msg?.skin)) p.skin = msg.skin;
+    });
+
     this.onMessage("emote", (client: Client, msg: { emote?: number }) => {
       if (typeof msg?.emote === "number") emote(this.world, client.sessionId, msg.emote);
     });
@@ -86,7 +92,8 @@ export class GameRoom extends Room {
 
   onJoin(client: Client, options: JoinOptions = {}) {
     const name = typeof options.name === "string" ? options.name.trim() : "";
-    addPlayer(this.world, client.sessionId, name || `Gunner ${this.world.players.size + 1}`);
+    const p = addPlayer(this.world, client.sessionId, name || `Gunner ${this.world.players.size + 1}`);
+    if (isSkin(options.skin)) p.skin = options.skin;
     const welcome: WelcomeMsg = { code: this.roomId, you: client.sessionId, map: this.world.map };
     client.send("welcome", welcome);
   }

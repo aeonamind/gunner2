@@ -191,3 +191,10 @@ export function cupTotalRounds(n: number): number {
   }
   return rounds;
 }
+
+// ───────────────────────────── Ngoại hình 3D ─────────────────────────────
+
+export const SKINS = ["gummy", "bun"] as const;
+export type Skin = (typeof SKINS)[number];
+export const SKIN_NAMES: Record<Skin, string> = { gummy: "🍬 Kẹo Dẻo", bun: "🥟 Bánh Bao" };
+export const isSkin = (x: unknown): x is Skin => typeof x === "string" && (SKINS as readonly string[]).includes(x);

@@ -2,7 +2,7 @@
 
 import type { Award, CurseReveal } from "./awards";
 import { CUP } from "./config";
-import type { CurseType, GameMode, RoundKind, ShopItemId, UpgradeType, WeaponType } from "./config";
+import type { CurseType, GameMode, RoundKind, ShopItemId, Skin, UpgradeType, WeaponType } from "./config";
 import type { RoundResult } from "./cup";
 import type { MapDef, MapId } from "./map";
 import { isShopOpen, type GameEvent, type Phase, type PlayerInput, type ProjectileKind, type World } from "./world";
@@ -16,7 +16,8 @@ export function normalizeRoomCode(input: string): string {
 
 /** Client → Server */
 export interface ClientMessages {
-  input: Partial<PlayerInput>;
+  input: Partial<PlayerInput> & { seq?: number };
+  skin: { skin: Skin };
   start: { mode?: GameMode }; // chỉ chủ phòng
   lobby: void; // chỉ chủ phòng, sau khi kết thúc trận
   buy: BuyMsg;
@@ -64,6 +65,10 @@ export interface PlayerSnap {
   ready: boolean;
   /** Báo Thủ Cup: đã bị loại, chỉ còn là hồn ma. */
   spectator: boolean;
+  skin: Skin;
+  /** Knockback hiện tại [kx, ky] và input cuối server đã xử lý — để client dự đoán chuyển động của chính mình. */
+  k: [kx: number, ky: number];
+  ack: number;
 }
 
 export interface CupSnap {
@@ -189,6 +194,9 @@ export function makeSnapshot(w: World, end?: { awards: Award[]; reveal: CurseRev
       possessReady: p.possessCd <= 0,
       ready: p.ready,
       spectator: p.spectator,
+      skin: p.skin,
+      k: [r1(p.kx), r1(p.ky)],
+      ack: p.inputSeq,
     })),
     enemies: w.enemies.map((e) => ({
       id: e.id,
