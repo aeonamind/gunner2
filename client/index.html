@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Gunner 2: Đồng Đội Báo Thủ</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🔫</text></svg>" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="game"></div>
+
+    <!-- Màn hình chính -->
+    <div id="menu" class="overlay">
+      <div class="card">
+        <h1>GUNNER 2</h1>
+        <p class="subtitle">Đồng Đội Báo Thủ</p>
+        <label>Tên của bạn <input id="name" maxlength="16" placeholder="Gunner" autocomplete="off" /></label>
+        <button id="btn-create" class="primary">Tạo phòng mới</button>
+        <div class="or">hoặc</div>
+        <div class="row">
+          <input id="code" maxlength="4" placeholder="MÃ PHÒNG" autocomplete="off" />
+          <button id="btn-join">Vào phòng</button>
+        </div>
+        <p id="menu-error" class="error"></p>
+        <p class="help">WASD: di chuyển · Chuột: ngắm · Giữ chuột trái: bắn<br />
+          1–4: biểu cảm 😂😡🙏💀 · B: cửa hàng · M: tắt tiếng<br />
+          Bắn trúng bạn không mất máu, chỉ… văng xa. Gần hố thì cẩn thận 😈</p>
+      </div>
+    </div>
+
+    <!-- HUD trong game -->
+    <div id="hud" hidden>
+      <div id="topbar">
+        <span id="room-code"></span>
+        <button id="btn-copy" class="small">Copy link mời</button>
+        <span id="money"></span>
+        <span id="wave"></span>
+      </div>
+      <ul id="players"></ul>
+      <ul id="feed"></ul>
+      <div id="banner"></div>
+      <div id="me-status"></div>
+
+      <div id="shop" class="card" hidden>
+        <div class="shop-head">
+          <strong>🛒 Cửa hàng</strong>
+          <span id="shop-info"></span>
+          <button id="btn-shop-close" class="small" title="Đóng (B)">✕</button>
+        </div>
+        <div id="shop-upgrades" class="shop-grid"></div>
+        <div class="shop-curse-head">
+          <strong>😈 Lời nguyền bí mật</strong>
+          <select id="curse-target"></select>
+        </div>
+        <div id="shop-curses" class="shop-grid curses"></div>
+        <button id="btn-ready" class="primary"></button>
+      </div>
+
+      <div id="lobby-panel" class="panel">
+        <p>Sảnh chờ: cứ bắn nhau thoải mái, chưa mất máu đâu.</p>
+        <button id="btn-start" class="primary">Bắt đầu!</button>
+        <p id="lobby-wait">Đợi chủ phòng bắt đầu…</p>
+      </div>
+
+      <div id="results" class="overlay" hidden>
+        <div class="card">
+          <h2 id="results-title"></h2>
+          <ul id="awards"></ul>
+          <div id="reveal-box">
+            <h3>🎭 Ai đã nguyền ai?</h3>
+            <ul id="reveal"></ul>
+          </div>
+          <button id="btn-lobby" class="primary">Về sảnh chờ</button>
+          <p id="results-wait">Đợi chủ phòng…</p>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,105 @@
+name: CI/CD
+
+on:
+  pull_request:
+    branches: ['main']
+  push:
+    branches: ['main']
+  workflow_dispatch:
+
+env:
+  IMAGE: aeonamind/gunner2
+  CHART_VALUES: infra/gunner2/values.yaml
+
+jobs:
+  check:
+    name: Typecheck & Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Test
+        run: npm test
+
+  build-and-push:
+    name: Build & Push to DockerHub
+    needs: check
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Login to DockerHub
+        run: echo "${{ secrets.DOCKER_PASSWORD }}" | docker login -u "${{ secrets.DOCKER_USERNAME }}" --password-stdin
+
+      - name: Build Docker image
+        run: docker build -t $IMAGE:${{ github.sha }} -t $IMAGE:latest .
+
+      - name: Push to DockerHub
+        run: |
+          docker push $IMAGE:${{ github.sha }}
+          docker push $IMAGE:latest
+
+  update-gitops:
+    name: Update GitOps Repository
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout GitOps repo
+        uses: actions/checkout@v4
+        with:
+          repository: aeonamind/gitops
+          token: ${{ secrets.GITOPS_TOKEN }}
+          ref: main
+
+      - name: Commit and push new tag (with retry)
+        run: |
+          set -e
+          NEW_TAG="${{ needs.build-and-push.outputs.tag }}"
+          MAX_RETRIES=5
+          RETRY_DELAY=2
+
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+          for attempt in $(seq 1 $MAX_RETRIES); do
+            echo "Attempt $attempt/$MAX_RETRIES"
+            git fetch origin main
+            git reset --hard origin/main
+
+            if [ ! -f "$CHART_VALUES" ]; then
+              echo "::warning::$CHART_VALUES chưa có trên gitops/main (PR thêm chart chưa merge) — bỏ qua."
+              exit 0
+            fi
+
+            yq eval ".image.tag = \"$NEW_TAG\"" -i "$CHART_VALUES"
+
+            if git diff --quiet; then
+              echo "Tag already up to date."
+              exit 0
+            fi
+
+            git add "$CHART_VALUES"
+            git commit -m "chore(gunner2): deploy $NEW_TAG"
+
+            if git push origin main; then
+              echo "Successfully pushed: $(git rev-parse HEAD)"
+              exit 0
+            fi
+
+            echo "Push failed, retrying in ${RETRY_DELAY}s..."
+            sleep $RETRY_DELAY
+            RETRY_DELAY=$((RETRY_DELAY * 2))
+          done
+
+          echo "Max retries exceeded."
+          exit 1

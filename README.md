@@ -1,0 +1,93 @@
+# Gunner 2: Đồng Đội Báo Thủ
+
+Game bắn súng top-down nhiều người chơi trên trình duyệt. Mọi người hợp tác sống sót qua 10 đợt quái,
+nhưng bắn trúng đồng đội thì bạn mình bị **văng xa** (không mất máu)… và trên bản đồ có hố. 😈
+
+**Công nghệ:** TypeScript · [Phaser 4](https://phaser.io) (vẽ hình) · [Colyseus](https://colyseus.io) (server, phòng chơi) · Vitest (test)
+
+## Chạy
+
+```bash
+npm install
+npm run dev      # server (cổng 2567) + client (cổng 5173)
+```
+
+- Mở http://localhost:5173, bấm **Tạo phòng mới**, rồi bấm **Copy link mời** để gửi cho bạn bè.
+- Bạn bè cùng Wi-Fi/LAN: vào `http://<IP-máy-bạn>:5173` (Vite in ra dòng `Network:`).
+- Muốn chơi thử nhiều người trên một máy: mở thêm một cửa sổ ẩn danh.
+
+**Điều khiển:** WASD/mũi tên để di chuyển · chuột để ngắm · giữ chuột trái để bắn · `1`–`4` biểu cảm 😂😡🙏💀 ·
+`B` mở/đóng cửa hàng · `M` tắt/bật âm thanh.
+
+## Chế độ "Sinh tồn Báo Thủ"
+
+- **10 đợt quái**, boss ở đợt 5 và 10. Bạn bị hạ thì đứng cạnh 3 giây để hồi sinh; qua đợt thì ai nằm cũng sống lại.
+- **Bắn trúng bạn = bạn văng xa**, đẩy bạn xuống hố thì được tính công (giải *Sát Thủ Đồng Đội*).
+- **Hộp vũ khí 🎁** rơi định kỳ, hết đạn thì quay về súng lục:
+  🐔 Súng gà (gà chạy lung tung rồi nổ) · 🩴 Dép tổ ong (bay ra rồi quay về, đập trúng cả 2 chiều) ·
+  📢 Loa phường (choáng + thổi văng mọi thứ xung quanh) · 🧲 Súng nam châm (hút người/quái về phía mình) ·
+  🔀 Súng hoán đổi (đổi chỗ với thứ trúng đạn, kể cả quái đứng mép hố…).
+- **Tiền chung 💰** từ giết quái và qua đợt. **Cửa hàng** mở giữa các đợt (12 giây, ai cũng bấm *Sẵn sàng* thì vào luôn):
+  - Nâng cấp cho mình: +1 máu tối đa, +10% tốc chạy, bắn nhanh hơn, bát phở hồi đầy máu.
+  - **Lời nguyền bí mật** cho bạn (kéo dài 1 đợt): đảo ngược phím, đầu to dễ trúng đạn, bắn ra tiếng xì hơi
+    (thổi văng người đứng cạnh), giả làm quái. Không ai biết ai mua — cho đến màn hình kết quả.
+- **Hồn ma 👻**: bị hạ thì bay tự do, tới gần quái và bấm chuột để **nhập hồn** 8 giây — lái quái đi cắn bạn bè.
+- **Giải thưởng cuối trận**: Báo Thủ Của Trận, Sát Thủ Đồng Đội, Kẻ Đứng Sau Màn, Hồn Ma Báo Oán, Trùm Nuôi Gà, Tự Hủy…
+
+## Đồ họa & âm thanh
+
+Sprite, bản đồ và âm thanh lấy từ Gunner 1 (Unity). Script `tools/build-assets.mjs` cắt phần trong suốt của
+ảnh gốc 2048×2048, thu nhỏ, ghép thành spritesheet, đổi màu tóc nhân vật cho 6 người chơi, rồi sinh
+`client/src/assets.gen.ts`. Sửa hoặc thêm sprite trong Gunner 1 thì chạy lại:
+
+```bash
+npm run assets -- "<đường dẫn tới Gunner-TopDownShooter>/Assets"
+```
+
+Kết quả nằm trong `client/public/gfx` và `client/public/sfx` (đã có sẵn, không cần chạy lại nếu không đổi asset).
+
+## Test
+
+```bash
+npm test             # chạy toàn bộ test (khoảng 3 giây)
+npm run test:watch   # tự chạy lại test mỗi khi lưu file
+npm run typecheck    # kiểm tra kiểu TypeScript
+```
+
+## Cấu trúc
+
+```
+shared/          Lõi game: logic thuần, KHÔNG phụ thuộc Phaser/Colyseus → test được 100%
+  config.ts      Toàn bộ con số cân bằng game (máu, tốc độ, lực giật, đợt quái…)
+  world.ts       Mô phỏng: di chuyển, bắn, knockback, hố, hồi sinh, quái, boss, đợt quái
+  awards.ts      Danh hiệu cuối trận
+  protocol.ts    Định dạng tin nhắn client ↔ server
+  test/          Test cho lõi game
+server/          Colyseus: mỗi phòng chứa một World, chạy step() 30 lần/giây rồi gửi snapshot
+client/          Phaser: chỉ vẽ snapshot + gửi input; giao diện HTML (menu, HUD, kết quả)
+tools/           build-assets.mjs: chuyển asset Unity của Gunner 1 thành spritesheet cho web
+```
+
+**Nguyên tắc:** mọi luật chơi nằm trong `shared/world.ts`. Server là nơi quyết định, client chỉ hiển thị.
+Thêm cơ chế mới thì viết test trong `shared/test/` trước, dùng `run(world, giây)` để tua nhanh thời gian.
+
+## Đưa lên mạng
+
+```bash
+npm run build    # build client vào dist/
+npm start        # server phục vụ luôn trang web và WebSocket trên cùng một cổng (PORT, mặc định 2567)
+```
+
+Deploy lên Fly.io, Railway, Render hoặc một VPS có Node 22+.
+
+### Deploy lên k3s (GitOps)
+
+Image được build bởi GitHub Actions (`.github/workflows/ci-cd.yml`), chart Helm nằm ở repo
+[aeonamind/gitops](https://github.com/aeonamind/gitops) → `infra/gunner2`, ArgoCD tự đồng bộ.
+
+1. Push lên `main` → CI chạy typecheck + test → build `aeonamind/gunner2:<sha>` → đẩy lên Docker Hub.
+2. CI sửa `image.tag` trong `gitops/infra/gunner2/values.yaml` → ArgoCD deploy bản mới.
+
+Secrets cần có trong repo này: `DOCKER_USERNAME`, `DOCKER_PASSWORD`, `GITOPS_TOKEN` (giống sound-bot).
+
+Lưu ý: phòng chơi nằm trong RAM nên chỉ chạy **1 replica**; mỗi lần deploy các trận đang chơi sẽ bị ngắt.
