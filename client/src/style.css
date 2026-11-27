@@ -356,3 +356,93 @@ button.small {
   overflow-y: auto;
   width: min(92vw, 440px);
 }
+
+/* ───────── Báo Thủ Cup ───────── */
+#mode-buttons button {
+  font-size: 17px;
+}
+.round-card {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  min-width: min(440px, 92vw);
+  max-width: 92vw;
+  padding: 22px 28px;
+  border-radius: 18px;
+  background: rgba(20, 22, 30, 0.88);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+  text-align: center;
+  animation: pop 0.35s cubic-bezier(0.2, 1.6, 0.4, 1);
+}
+@keyframes pop {
+  from {
+    transform: translate(-50%, -50%) scale(0.6);
+    opacity: 0;
+  }
+}
+.round-emoji {
+  font-size: 64px;
+  line-height: 1;
+}
+#round-sub,
+#rr-next {
+  color: #ffb74d;
+  font-weight: 700;
+  letter-spacing: 1px;
+}
+#round-name {
+  margin: 6px 0;
+  font-size: 34px;
+}
+#round-rules {
+  margin: 0 0 8px;
+  color: #cfd5e0;
+  font-size: 16px;
+}
+#round-count {
+  font-size: 44px;
+  font-weight: 900;
+  color: #fff176;
+}
+#rr-list,
+#standings {
+  margin: 10px 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: left;
+  font-size: 16px;
+}
+#rr-list li,
+#standings li {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+}
+#rr-list li.out {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+#rr-list .rank,
+#standings .rank {
+  width: 26px;
+  font-weight: 900;
+  color: #ffb74d;
+}
+#rr-list .pts,
+#standings .pts {
+  margin-left: auto;
+  color: #ffd54f;
+  font-weight: 700;
+}
+#cup-score {
+  font-size: 26px;
+  font-weight: 900;
+  letter-spacing: 2px;
+}

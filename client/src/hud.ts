@@ -1,6 +1,6 @@
 import type { Room } from "@colyseus/sdk";
-import { SHOP, WEAPONS, type CurseType, type ShopItemId } from "../../shared/config";
-import type { BuyErrorMsg, Snapshot } from "../../shared/protocol";
+import { ROUND_INFO, SHOP, WEAPONS, type CurseType, type ShopItemId } from "../../shared/config";
+import type { BuyErrorMsg, CupSnap, Snapshot } from "../../shared/protocol";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -23,6 +23,7 @@ export class Hud {
   private lastResults = "";
   private lastShop = "";
   private lastStatus = "";
+  private lastRoundResults = "";
   private bannerTimer = 0;
   private shopHidden = false;
   private wasShopOpen = false;
@@ -34,7 +35,8 @@ export class Hud {
   ) {
     $("hud").hidden = false;
     $("room-code").textContent = `Phòng ${code}`;
-    $("btn-start").onclick = () => room.send("start");
+    $("btn-start").onclick = () => room.send("start", { mode: "survival" });
+    $("btn-cup").onclick = () => room.send("start", { mode: "cup" });
     $("btn-lobby").onclick = () => room.send("lobby");
     $("btn-shop-close").onclick = () => this.toggleShop();
     $("btn-copy").onclick = async () => {
@@ -59,23 +61,34 @@ export class Hud {
     const me = s.players.find((p) => p.id === this.me);
 
     // Thanh trên cùng
+    const cup = s.mode === "cup" && s.phase !== "lobby" ? s.cup : null;
     $("money").textContent = s.phase === "lobby" ? "" : `💰 ${s.money}`;
-    $("money").hidden = s.phase === "lobby";
+    $("money").hidden = s.phase === "lobby" || s.mode === "cup";
     $("wave").textContent =
       s.phase === "lobby"
         ? "Sảnh chờ"
-        : s.breakLeft > 0
-          ? `Đợt ${s.wave + 1} sau ${Math.ceil(s.breakLeft)}s`
-          : `Đợt ${s.wave}/10 · còn ${s.enemies.length} quái`;
+        : cup
+          ? this.cupTopText(s, cup)
+          : s.breakLeft > 0
+            ? `Đợt ${s.wave + 1} sau ${Math.ceil(s.breakLeft)}s`
+            : `Đợt ${s.wave}/10 · còn ${s.enemies.length} quái`;
 
     // Danh sách người chơi (chỉ vẽ lại khi có thay đổi)
     const playersHtml = s.players
       .map((p) => {
-        const hearts = p.downed ? (p.ghost ? "👻" : "🪦") : "❤️".repeat(Math.max(0, p.hp));
+        let status = p.downed ? (p.ghost ? "👻" : "🪦") : "❤️".repeat(Math.max(0, p.hp));
+        if (cup) {
+          const inCup = cup.participants.includes(p.id);
+          status = !inCup ? "👻 bị loại" : p.downed ? "💫 ra" : cup.kind === "fort" ? "❤️".repeat(Math.max(0, p.hp)) : "🏃";
+          status += ` · 🏅${cup.points[p.id] ?? 0}`;
+          if (cup.kind === "zone" && inCup) status += ` · 👑${Math.floor(cup.score[p.id] ?? 0)}s`;
+          if (cup.kind === "tiles" && inCup) status += ` · 🧱${cup.score[p.id] ?? 0}`;
+          if (cup.kind === "fort" && inCup) status += ` · 💀${cup.score[p.id] ?? 0}`;
+        }
         const host = p.id === s.host ? " 👑" : "";
         const you = p.id === this.me ? " (bạn)" : "";
         const ready = s.shopOpen && p.ready ? " ✅" : "";
-        return `<li><span style="color:${hex(p.color)}">●</span> ${esc(p.name)}${host}${you} ${hearts}${ready}</li>`;
+        return `<li><span style="color:${hex(p.color)}">●</span> ${esc(p.name)}${host}${you} ${status}${ready}</li>`;
       })
       .join("");
     if (playersHtml !== this.lastPlayers) {
@@ -85,10 +98,11 @@ export class Hud {
 
     this.updateStatus(s, me);
     this.updateShop(s, me);
+    this.updateCupCards(s, cup);
 
     // Sảnh chờ
     $("lobby-panel").hidden = s.phase !== "lobby";
-    $("btn-start").hidden = !isHost;
+    $("mode-buttons").hidden = !isHost;
     $("lobby-wait").hidden = isHost;
 
     this.updateResults(s, isHost);
@@ -98,7 +112,14 @@ export class Hud {
   private updateStatus(s: Snapshot, me: Snapshot["players"][number] | undefined) {
     let html = "";
     if (me && s.phase !== "gameover" && s.phase !== "victory") {
-      if (me.downed && me.ghost) {
+      if (me.downed && me.ghost && s.mode === "cup") {
+        const tip = me.ghost[2]
+          ? "👻 Đang nhập hồn quái! WASD để lái, chuột để ra chiêu"
+          : me.possessReady
+            ? `👻 ${me.spectator ? "Bạn đã bị loại" : "Bạn đã ra khỏi vòng"} — bay tới gần người đang chơi rồi bấm chuột để HÙ!${s.cup?.kind === "fort" ? " (hoặc nhập hồn quái)" : ""}`
+            : "👻 Hồn ma đang lấy hơi…";
+        html += `<div class="ghost">${tip}</div>`;
+      } else if (me.downed && me.ghost) {
         const tip = me.ghost[2]
           ? "👻 Đang nhập hồn quái! WASD để lái, chuột để ra chiêu"
           : me.possessReady
@@ -172,6 +193,62 @@ export class Hud {
     ready.onclick = () => this.room.send("ready", { ready: !me.ready });
   }
 
+  private nameHtml(s: Snapshot, id: string) {
+    const p = s.players.find((x) => x.id === id);
+    return p ? `<span style="color:${hex(p.color)}">${esc(p.name)}</span>` : "Người đã thoát";
+  }
+
+  private cupTopText(s: Snapshot, cup: CupSnap): string {
+    const info = ROUND_INFO[cup.kind];
+    const t = Math.ceil(cup.timer);
+    if (cup.kind === "island") {
+      const [a, b] = cup.participants;
+      const nm = (id: string) => s.players.find((p) => p.id === id)?.name ?? "?";
+      const score = b ? `${nm(a)} ${cup.wins[a] ?? 0} – ${cup.wins[b] ?? 0} ${nm(b)}` : nm(a);
+      return `🥊 Chung kết · Ván ${cup.game} · ${score}${cup.stage === "play" ? ` · ${t}s` : ""}`;
+    }
+    const keep = cup.stage === "results" ? "" : ` · Top ${cup.keep} đi tiếp`;
+    return `Vòng ${cup.round}/${cup.total} · ${info.emoji} ${info.name}${cup.stage === "play" ? ` · ${t}s` : ""}${keep}`;
+  }
+
+  /** Thẻ giới thiệu vòng (luật + đếm ngược) và bảng kết quả sau mỗi vòng. */
+  private updateCupCards(s: Snapshot, cup: CupSnap | null) {
+    const intro = !!cup && s.phase === "playing" && cup.stage === "intro";
+    $("round-card").hidden = !intro;
+    if (intro) {
+      const info = ROUND_INFO[cup.kind];
+      const final = cup.kind === "island";
+      $("round-emoji").textContent = info.emoji;
+      $("round-sub").textContent = final ? `CHUNG KẾT · VÁN ${cup.game}` : `VÒNG ${cup.round}/${cup.total} · TOP ${cup.keep} ĐI TIẾP`;
+      $("round-name").textContent = info.name;
+      $("round-rules").textContent = info.rules;
+      $("round-count").textContent = String(Math.max(1, Math.ceil(cup.timer)));
+    }
+
+    const results = !!cup && s.phase === "playing" && cup.stage === "results" && !!cup.last;
+    $("round-results").hidden = !results;
+    if (!results || !cup.last) return;
+    const last = cup.last;
+    const key = `rr${last.roundNo}`;
+    if (this.lastRoundResults === key) return;
+    this.lastRoundResults = key;
+    const info = ROUND_INFO[last.kind];
+    $("rr-title").textContent = cup.champion ? `👑 VÔ ĐỊCH!` : `${info.emoji} Kết quả: ${info.name}`;
+    $("rr-list").innerHTML = last.ranking
+      .map((id, i) => {
+        const out = last.eliminated.includes(id);
+        const tag = cup.champion === id ? " 👑" : out ? " ❌ bị loại" : " ✅";
+        return `<li class="${out ? "out" : ""}"><span class="rank">${i + 1}</span>${this.nameHtml(s, id)}${tag}<span class="pts">🏅 ${cup.points[id] ?? 0}</span></li>`;
+      })
+      .join("");
+    const left = cup.participants.length;
+    $("rr-next").textContent = cup.champion
+      ? `${s.players.find((p) => p.id === cup.champion)?.name ?? "?"} là Vua Báo Thủ!`
+      : left === 2
+        ? "🥊 Tiếp theo: CHUNG KẾT 1v1!"
+        : `${left} người vào vòng sau`;
+  }
+
   private updateResults(s: Snapshot, isHost: boolean) {
     const ended = s.phase === "gameover" || s.phase === "victory";
     $("results").hidden = !ended;
@@ -187,9 +264,26 @@ export class Hud {
       .map((a) => `<li><span class="emoji">${a.emoji}</span><span class="who">${esc(a.title)}: ${nameOf(a.playerId)}</span><span class="desc">${esc(a.desc)}</span></li>`)
       .join("");
     const reveal = (s.reveal ?? []).map((r) => `<li>Đợt ${r.wave}: ${nameOf(r.by)} → ${nameOf(r.target)} · ${esc(r.text)}</li>`).join("");
-    const key = s.phase + awards + reveal;
+    const cup = s.mode === "cup" ? s.cup : null;
+    const standings = cup
+      ? Object.entries(cup.points)
+          .filter(([id]) => s.players.some((p) => p.id === id))
+          .sort((a, b) => b[1] - a[1])
+          .map(([id, pts], i) => `<li><span class="rank">${i + 1}</span>${nameOf(id)}${id === cup.champion ? " 👑" : ""}<span class="pts">🏅 ${pts}</span></li>`)
+          .join("")
+      : "";
+    const key = s.phase + awards + reveal + standings;
     if (key !== this.lastResults) {
-      $("results-title").textContent = s.phase === "victory" ? "🎉 CHIẾN THẮNG!" : `💀 THUA RỒI · Đợt ${s.wave}`;
+      const champ = cup?.champion ? s.players.find((p) => p.id === cup.champion)?.name : undefined;
+      $("results-title").textContent = cup
+        ? champ
+          ? `👑 ${champ} vô địch Báo Thủ Cup!`
+          : "🏆 Báo Thủ Cup kết thúc"
+        : s.phase === "victory"
+          ? "🎉 CHIẾN THẮNG!"
+          : `💀 THUA RỒI · Đợt ${s.wave}`;
+      $("standings").innerHTML = standings;
+      $("standings").hidden = !standings;
       $("awards").innerHTML = awards || "<li>Trận này ai cũng hiền lành… lạ thật.</li>";
       $("reveal").innerHTML = reveal;
       $("reveal-box").hidden = !reveal;

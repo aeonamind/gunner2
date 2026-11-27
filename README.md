@@ -34,6 +34,21 @@ npm run dev      # server (cổng 2567) + client (cổng 5173)
 - **Hồn ma 👻**: bị hạ thì bay tự do, tới gần quái và bấm chuột để **nhập hồn** 8 giây — lái quái đi cắn bạn bè.
 - **Giải thưởng cuối trận**: Báo Thủ Của Trận, Sát Thủ Đồng Đội, Kẻ Đứng Sau Màn, Hồn Ma Báo Oán, Trùm Nuôi Gà, Tự Hủy…
 
+## Chế độ "Báo Thủ Cup" 🏆
+
+Nhiều vòng chơi, mỗi vòng loại khoảng ⅓ số người (ít nhất 1), còn 2 người thì vào **chung kết 1v1**.
+Ví dụ 6 người: 6 → 4 → 3 → 2 → 🥊 (4 vòng). Thứ hạng mỗi vòng cho điểm 🏅, vô địch được thêm điểm thưởng.
+
+| Vòng | Luật |
+|---|---|
+| 👑 Chiếm Cái Chiếu | Đứng trên chiếu để ghi điểm (đông người thì chia nhau), chiếu dời chỗ mỗi 10 giây. Rơi hố thì 2 giây sau mọc lại. |
+| 🧟 Thủ Thành | Sống sót trước quái mọc liên tục. Bị hạ là bị loại, không ai hồi sinh. |
+| 🧱 Sàn Gạch Bông | Gạch nứt khi bị giẫm lâu và khi đạn bay qua (đạn phải bay ~90px mới làm nứt). Rơi xuống vực là bị loại. |
+| 🥊 Đảo Cuối Cùng | Chung kết 1v1 trên đảo co dần. Hất đối thủ xuống biển, thắng 2 ván là vô địch. |
+
+Người bị loại thành 👻 hồn ma: bay tới gần người đang chơi và bấm chuột để **"Hù!"** thổi văng họ
+(vòng Thủ Thành thì nhập hồn quái được). Logic nằm ở `shared/cup.ts`, test ở `shared/test/cup.test.ts`.
+
 ## Đồ họa & âm thanh
 
 Sprite, bản đồ và âm thanh lấy từ Gunner 1 (Unity). Script `tools/build-assets.mjs` cắt phần trong suốt của

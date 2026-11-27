@@ -22,12 +22,27 @@ import {
   UPGRADE_EFFECT,
   WAVES,
   WEAPONS,
+  CUP,
   type CurseType,
+  type GameMode,
+  type RoundKind,
   type EnemyType,
   type ShopItemId,
   type UpgradeType,
   type WeaponType,
 } from "./config";
+import {
+  cupBulletMoved,
+  cupEnemyKilled,
+  cupPlayerDowned,
+  cupPlayerJoined,
+  cupPlayerLeft,
+  isFrozen,
+  onGround,
+  startCup,
+  updateCup,
+  type CupState,
+} from "./cup";
 import { defaultMap, type Circle, type MapDef } from "./map";
 import { Rng, clamp, dist, len, norm, segmentCircleHit, type Vec } from "./math";
 
@@ -93,6 +108,8 @@ export interface Player {
   possessCd: number;
   emoteCd: number;
   ready: boolean;
+  /** Báo Thủ Cup: đã bị loại, chỉ còn bay xem bằng hồn ma. */
+  spectator: boolean;
 }
 
 export interface Enemy {
@@ -185,13 +202,25 @@ export type GameEvent =
   | { type: "unpossess"; id: string }
   | { type: "bought"; by: string; item: ShopItemId }
   | { type: "cursed"; target: string; curse: CurseType } // ẩn danh: không có người mua
-  | { type: "emote"; id: string; emote: number };
+  | { type: "emote"; id: string; emote: number }
+  | { type: "boo"; id: string; x: number; y: number }
+  // Báo Thủ Cup
+  | { type: "round"; roundNo: number; kind: RoundKind }
+  | { type: "roundStart"; kind: RoundKind }
+  | { type: "roundEnd"; roundNo: number; ranking: string[]; eliminated: string[] }
+  | { type: "out"; id: string }
+  | { type: "zoneMove"; x: number; y: number }
+  | { type: "finalPoint"; winner: string | null; game: number }
+  | { type: "champion"; id: string };
 
 export interface World {
   time: number;
   rng: Rng;
   map: MapDef;
   phase: Phase;
+  mode: GameMode;
+  /** Trạng thái Báo Thủ Cup (null khi chơi Sinh tồn). */
+  cup: CupState | null;
   hostId: string | null;
   wave: number;
   waveState: "break" | "spawning";
@@ -224,6 +253,8 @@ export function createWorld(opts: WorldOptions = {}): World {
     rng: new Rng(opts.seed ?? Date.now()),
     map: opts.map ?? defaultMap(),
     phase: "lobby",
+    mode: "survival",
+    cup: null,
     hostId: null,
     wave: 0,
     waveState: "break",
@@ -289,10 +320,13 @@ export function addPlayer(w: World, id: string, name = "Gunner", pos?: Vec): Pla
     possessCd: 0,
     emoteCd: 0,
     ready: false,
+    spectator: false,
   };
   w.players.set(id, p);
   w.stats[id] ??= emptyStats();
+  if (w.cup) w.cup.points[id] ??= 0;
   if (!w.hostId) w.hostId = id;
+  cupPlayerJoined(w, p);
   return p;
 }
 
@@ -301,6 +335,7 @@ export function removePlayer(w: World, id: string) {
   if (p) endPossession(w, p, false);
   w.players.delete(id);
   if (w.hostId === id) w.hostId = w.players.keys().next().value ?? null;
+  cupPlayerLeft(w, id);
   checkGameOver(w);
 }
 
@@ -314,10 +349,13 @@ export function setInput(w: World, id: string, input: Partial<PlayerInput>) {
   if (typeof input.fire === "boolean") i.fire = input.fire;
 }
 
-/** Chủ phòng bấm "Bắt đầu": reset mọi thứ và vào đợt 1. */
-export function startGame(w: World) {
+/** Chủ phòng bấm "Bắt đầu": reset mọi thứ, vào đợt 1 (Sinh tồn) hoặc vòng 1 (Báo Thủ Cup). */
+export function startGame(w: World, mode: GameMode = "survival") {
   if (w.players.size === 0) return;
   w.phase = "playing";
+  w.mode = mode;
+  w.cup = null;
+  w.map = defaultMap();
   w.wave = 0;
   w.waveState = "break";
   w.waveTimer = WAVES.firstBreak;
@@ -351,15 +389,19 @@ export function startGame(w: World) {
       ghost: null,
       possessCd: 0,
       ready: false,
+      spectator: false,
     });
     w.stats[p.id] = emptyStats();
   }
   w.events.push({ type: "phase", phase: "playing" });
+  if (mode === "cup") startCup(w);
 }
 
 /** Sau khi kết thúc trận, quay lại sảnh chờ. */
 export function backToLobby(w: World) {
   w.phase = "lobby";
+  w.cup = null;
+  w.map = defaultMap();
   w.enemies = [];
   w.bullets = [];
   w.warnings = [];
@@ -367,18 +409,22 @@ export function backToLobby(w: World) {
   w.crates = [];
   w.crateTimer = CRATES.firstDelay;
   w.wave = 0;
+  let i = 0;
   for (const p of w.players.values()) {
     p.curses = {};
     p.weapon = "pistol";
     p.ammo = 0;
+    p.spectator = false;
     reviveNow(w, p, p.hpMax, null);
+    const s = w.map.playerSpawns[i++ % w.map.playerSpawns.length];
+    Object.assign(p, { x: s.x, y: s.y, kx: 0, ky: 0 });
   }
   w.events.push({ type: "phase", phase: "lobby" });
 }
 
 // ───────────────────────────── Hành động khác của người chơi ─────────────────────────────
 
-export const isShopOpen = (w: World) => w.phase === "playing" && w.waveState === "break";
+export const isShopOpen = (w: World) => w.mode === "survival" && w.phase === "playing" && w.waveState === "break";
 
 /** Mua đồ trong cửa hàng (chỉ mở giữa các đợt). Trả về lỗi dạng chữ, hoặc null nếu mua được. */
 export function buy(w: World, playerId: string, item: ShopItemId, targetId?: string): string | null {
@@ -440,16 +486,20 @@ export function step(w: World, dt: number) {
   updatePlayers(w, dt);
   updateEnemies(w, dt);
   moveBullets(w, dt, true);
-  updateCrates(w, dt);
+  if (!isFrozen(w)) updateCrates(w, dt);
   if (w.phase === "playing") {
-    updateWaves(w, dt);
-    checkGameOver(w);
+    if (w.mode === "cup") {
+      updateCup(w, dt);
+    } else {
+      updateWaves(w, dt);
+      checkGameOver(w);
+    }
   }
 }
 
 // ───────────────────────────── Người chơi ─────────────────────────────
 
-const alivePlayers = (w: World) => [...w.players.values()].filter((p) => p.state === "alive");
+export const alivePlayers = (w: World) => [...w.players.values()].filter((p) => p.state === "alive");
 
 export const playerSpeed = (p: Player) => PLAYER.speed * (1 + UPGRADE_EFFECT.speedPerLevel * p.upgrades.speed);
 /** Bán kính để tính trúng đạn (đầu to thì dễ trúng hơn). */
@@ -465,6 +515,7 @@ function updatePlayers(w: World, dt: number) {
   const decay = Math.exp(-KNOCKBACK_FRICTION * dt);
 
   for (const p of w.players.values()) p.reviving = false;
+  const frozen = isFrozen(w);
 
   for (const p of w.players.values()) {
     p.invuln = Math.max(0, p.invuln - dt);
@@ -481,7 +532,7 @@ function updatePlayers(w: World, dt: number) {
     }
 
     // Di chuyển: input đã chuẩn hóa (đi chéo không nhanh hơn) + knockback
-    const move = moveInput(p);
+    const move = frozen ? { x: 0, y: 0 } : moveInput(p);
     const speed = playerSpeed(p);
     p.x += (move.x * speed + p.kx) * dt;
     p.y += (move.y * speed + p.ky) * dt;
@@ -490,16 +541,18 @@ function updatePlayers(w: World, dt: number) {
     keepInArena(w, p, PLAYER.radius);
     for (const pl of w.map.pillars) pushOut(p, PLAYER.radius, pl);
 
-    // Rơi hố?
+    // Rơi hố, hoặc bước ra khỏi sàn (gạch đã sập, ngoài đảo)?
     const pit = w.map.pits.find((pt) => dist(p, pt) < pt.r);
-    if (pit) {
+    if (pit || !onGround(w, p.x, p.y)) {
       const pushed = p.lastPushedBy && w.time - p.lastPushedAt <= PLAYER.pushCreditTime ? p.lastPushedBy : null;
       downPlayer(w, p, "pit", pushed);
-      // Đặt bia mộ ở mép hố để đồng đội còn tới hồi sinh được
-      const d = norm(p.x - pit.x, p.y - pit.y);
-      const dir = d.x === 0 && d.y === 0 ? { x: 1, y: 0 } : d;
-      p.x = pit.x + dir.x * (pit.r + PLAYER.radius + 6);
-      p.y = pit.y + dir.y * (pit.r + PLAYER.radius + 6);
+      if (pit && w.mode === "survival") {
+        // Đặt bia mộ ở mép hố để đồng đội còn tới hồi sinh được
+        const d = norm(p.x - pit.x, p.y - pit.y);
+        const dir = d.x === 0 && d.y === 0 ? { x: 1, y: 0 } : d;
+        p.x = pit.x + dir.x * (pit.r + PLAYER.radius + 6);
+        p.y = pit.y + dir.y * (pit.r + PLAYER.radius + 6);
+      }
     }
   }
 
@@ -511,7 +564,7 @@ function updatePlayers(w: World, dt: number) {
 
   // Bắn (sau khi tính xem ai đang bận hồi sinh)
   for (const p of alive) {
-    if (p.state !== "alive" || !p.input.fire || p.reviving || p.fireCd > 0) continue;
+    if (frozen || p.state !== "alive" || !p.input.fire || p.reviving || p.fireCd > 0) continue;
     fireWeapon(w, p);
   }
 }
@@ -521,6 +574,7 @@ function updateRevive(w: World, p: Player, dt: number) {
     if (p.downedTime >= PLAYER.lobbyAutoRevive) reviveNow(w, p, p.hpMax, null);
     return;
   }
+  if (w.mode === "cup") return; // Báo Thủ Cup: không ai hồi sinh ai (vòng chiếu tự mọc lại)
   const helpers = alivePlayers(w).filter((o) => dist(o, p) <= PLAYER.reviveRadius);
   if (helpers.length > 0) {
     for (const h of helpers) h.reviving = true;
@@ -531,7 +585,7 @@ function updateRevive(w: World, p: Player, dt: number) {
   }
 }
 
-function reviveNow(w: World, p: Player, hp: number, by: string | null) {
+export function reviveNow(w: World, p: Player, hp: number, by: string | null, silent = false) {
   if (p.state === "alive") {
     p.hp = Math.max(p.hp, Math.min(hp, p.hpMax));
     return;
@@ -543,7 +597,7 @@ function reviveNow(w: World, p: Player, hp: number, by: string | null) {
   p.revive = 0;
   p.invuln = 1.5;
   p.kx = p.ky = 0;
-  w.events.push({ type: "revived", id: p.id, by });
+  if (!silent) w.events.push({ type: "revived", id: p.id, by });
 }
 
 function downPlayer(w: World, p: Player, cause: "enemy" | "pit", by: string | null) {
@@ -564,6 +618,7 @@ function downPlayer(w: World, p: Player, cause: "enemy" | "pit", by: string | nu
     else s.selfFalls++;
   }
   w.events.push({ type: "playerDowned", id: p.id, cause, by, x: p.x, y: p.y });
+  if (w.mode === "cup") cupPlayerDowned(w, p);
 }
 
 /** Trả về true nếu thực sự trúng đòn (không đang bất tử). */
@@ -705,6 +760,10 @@ function updateGhost(w: World, p: Player, dt: number) {
   g.y = clamp(g.y + m.y * GHOST.speed * dt, 0, w.map.height);
 
   if (p.input.fire && p.possessCd <= 0) {
+    if (w.mode === "cup" && !w.enemies.some((e) => !e.possessedBy && dist(e, g) <= GHOST.possessRange + e.radius)) {
+      ghostBoo(w, p, g);
+      return;
+    }
     let best: Enemy | null = null;
     let bestD = Infinity;
     for (const e of w.enemies) {
@@ -722,6 +781,21 @@ function updateGhost(w: World, p: Player, dt: number) {
       w.events.push({ type: "possess", id: p.id, enemyId: best.id });
     }
   }
+}
+
+/** Hồn ma "Hù!": thổi văng người đang chơi đứng gần (Báo Thủ Cup — người bị loại vẫn phá được). */
+function ghostBoo(w: World, p: Player, g: Ghost) {
+  if (isFrozen(w)) return;
+  const B = CUP.ghostBoo;
+  p.possessCd = B.cooldown;
+  for (const o of alivePlayers(w)) {
+    const d = dist(o, g);
+    if (d > B.radius + PLAYER.radius) continue;
+    const away = d === 0 ? { x: 1, y: 0 } : norm(o.x - g.x, o.y - g.y);
+    pushPlayer(w, o, p.id, away.x * B.knockback, away.y * B.knockback, false);
+    w.stats[p.id].ghostHits++;
+  }
+  w.events.push({ type: "boo", id: p.id, x: g.x, y: g.y });
 }
 
 function endPossession(w: World, p: Player, withCooldown: boolean) {
@@ -983,7 +1057,8 @@ function killEnemy(w: World, e: Enemy, by: string | null, fell: boolean, byChick
     w.stats[by].kills++;
     if (byChicken) w.stats[by].chickenKills++;
   }
-  if (w.phase === "playing") w.money += ECONOMY.killReward[e.type];
+  if (w.phase === "playing" && w.mode === "survival") w.money += ECONOMY.killReward[e.type];
+  if (w.mode === "cup") cupEnemyKilled(w, by);
   w.events.push({ type: "enemyDied", enemyType: e.type, x: e.x, y: e.y, fell });
 }
 
@@ -1011,6 +1086,7 @@ function moveBullets(w: World, dt: number, collide: boolean) {
     } else {
       alive = updateStraightBullet(w, b, dt);
     }
+    if (alive && collide) cupBulletMoved(w, b);
     const out = b.x < -50 || b.y < -50 || b.x > w.map.width + 50 || b.y > w.map.height + 50;
     if (alive && !out) survivors.push(b);
   }
@@ -1127,7 +1203,7 @@ function updateChicken(w: World, b: Bullet, dt: number): boolean {
   b.y = clamp(b.y, 10, w.map.height - 10);
   for (const pl of w.map.pillars) pushOut(b, 8, pl);
   // Gà rơi hố thì… mất gà
-  if (w.map.pits.some((pt) => dist(b, pt) < pt.r)) return false;
+  if (w.map.pits.some((pt) => dist(b, pt) < pt.r) || !onGround(w, b.x, b.y)) return false;
 
   const touching = w.enemies.some((e) => e.hp > 0 && dist(e, b) < e.radius + 10);
   if (touching || b.life <= 0) {
@@ -1229,6 +1305,7 @@ export function pickCrateSpot(w: World): Vec | null {
   for (let i = 0; i < 40; i++) {
     const pos = { x: w.rng.range(80, w.map.width - 80), y: w.rng.range(80, w.map.height - 80) };
     if (w.map.pits.some((pt) => dist(pos, pt) < pt.r + 50)) continue;
+    if (!onGround(w, pos.x, pos.y) || !onGround(w, pos.x + 40, pos.y) || !onGround(w, pos.x - 40, pos.y)) continue;
     if (w.map.pillars.some((pl) => dist(pos, pl) < pl.r + 40)) continue;
     if (alive.some((p) => dist(pos, p) < 120)) continue;
     if (w.crates.some((c) => dist(pos, c) < 150)) continue;
@@ -1300,14 +1377,14 @@ function updateWaves(w: World, dt: number) {
   }
 }
 
-function pickSpawnPoint(w: World): Vec {
+export function pickSpawnPoint(w: World): Vec {
   const alive = alivePlayers(w);
   const ok = w.map.enemySpawns.filter((s) => alive.every((p) => dist(p, s) >= WAVES.minSpawnDistance));
   return w.rng.pick(ok.length > 0 ? ok : w.map.enemySpawns);
 }
 
 function checkGameOver(w: World) {
-  if (w.phase !== "playing" || w.players.size === 0) return;
+  if (w.phase !== "playing" || w.mode !== "survival" || w.players.size === 0) return;
   if (alivePlayers(w).length === 0) {
     w.phase = "gameover";
     w.events.push({ type: "phase", phase: "gameover" });

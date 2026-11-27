@@ -20,7 +20,7 @@ const DEFS: AwardDef[] = [
   { emoji: "🏆", title: "Báo Thủ Của Trận", stat: "friendlyHits", desc: (v) => `Bắn trúng đồng đội ${v} lần` },
   { emoji: "🕳️", title: "Sát Thủ Đồng Đội", stat: "friendlyKills", desc: (v) => `Đẩy ${v} đồng đội xuống hố` },
   { emoji: "🎭", title: "Kẻ Đứng Sau Màn", stat: "cursesBought", desc: (v) => `Bí mật mua ${v} lời nguyền cho bạn bè` },
-  { emoji: "👻", title: "Hồn Ma Báo Oán", stat: "ghostHits", desc: (v) => `Nhập hồn quái cắn người sống ${v} lần` },
+  { emoji: "👻", title: "Hồn Ma Báo Oán", stat: "ghostHits", desc: (v) => `Làm hồn ma phá người sống ${v} lần` },
   { emoji: "🐔", title: "Trùm Nuôi Gà", stat: "chickenKills", desc: (v) => `${v} con quái chết vì gà` },
   { emoji: "🤡", title: "Tự Hủy", stat: "selfFalls", desc: (v) => `Tự đi xuống hố ${v} lần` },
   { emoji: "🕊️", title: "Liệt Sĩ", stat: "deaths", desc: (v) => `Bị hạ gục ${v} lần` },
@@ -32,6 +32,11 @@ const DEFS: AwardDef[] = [
 export function computeAwards(w: World): Award[] {
   const ids = [...w.players.keys()];
   const awards: Award[] = [];
+  const champ = w.cup?.champion;
+  if (champ && w.players.has(champ)) {
+    const pts = w.cup!.points[champ] ?? 0;
+    awards.push({ emoji: "👑", title: "Vua Báo Thủ Cup", desc: `Vô địch với ${pts} điểm`, playerId: champ, value: pts });
+  }
   for (const def of DEFS) {
     let best: string | null = null;
     let bestV = 0;

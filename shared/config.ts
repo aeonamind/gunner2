@@ -142,3 +142,52 @@ export const FART = { radius: 70, knockback: 260 }; // xì hơi thổi văng ng�
 
 export const EMOTES = ["😂", "😡", "🙏", "💀"] as const;
 export const EMOTE_COOLDOWN = 0.8;
+
+// ───────────────────────────── Báo Thủ Cup ─────────────────────────────
+
+export type GameMode = "survival" | "cup";
+export type RoundKind = "zone" | "fort" | "tiles" | "island";
+export const ELIMINATION_ROUNDS: RoundKind[] = ["zone", "fort", "tiles"];
+
+export const ROUND_INFO: Record<RoundKind, { name: string; emoji: string; rules: string }> = {
+  zone: { name: "Chiếm Cái Chiếu", emoji: "👑", rules: "Đứng trên chiếu để ghi điểm. Bắn bạn văng ra khỏi chiếu!" },
+  fort: { name: "Thủ Thành", emoji: "🧟", rules: "Sống sót trước bầy quái. Bị hạ là bị loại — không ai hồi sinh đâu!" },
+  tiles: { name: "Sàn Gạch Bông", emoji: "🧱", rules: "Gạch nứt khi bị giẫm và khi đạn bay qua. Bắn nát sàn dưới chân bạn bè!" },
+  island: { name: "Đảo Cuối Cùng", emoji: "🥊", rules: "Chung kết 1v1! Đảo co dần — hất đối thủ xuống nước. Thắng 2 ván là vô địch." },
+};
+
+export const CUP = {
+  introTime: 4, // giới thiệu vòng: đứng yên đọc luật
+  resultsTime: 6, // bảng kết quả vòng
+  /** Số điểm theo thứ hạng mỗi vòng: hạng 1 = số người chơi vòng đó, hạng chót = 1. Vô địch được thêm: */
+  championBonus: 5,
+  zone: { duration: 40, radius: 95, moveEvery: 10, respawn: 2 },
+  fort: { duration: 45, spawnEvery: 1.2, spawnEveryEnd: 0.45, maxAlive: 16, shooterChance: 0.3 },
+  tiles: {
+    duration: 90,
+    hp: 3,
+    standDamage: 0.9, // mỗi giây đứng trên gạch
+    bulletDamage: 0.5, // mỗi viên đạn bay qua (6 viên là thủng một viên gạch)
+    bulletArmTime: 0.12, // đạn bay được ~90px mới làm nứt gạch → không tự bắn thủng chỗ mình đứng
+    crumbleTime: 0.7, // gạch rung bao lâu rồi mới rơi
+    decayAfter: 35, // sau chừng này giây, gạch tự mục dần để vòng chắc chắn kết thúc
+    decayRate: 0.12,
+  },
+  island: { duration: 45, shrinkTime: 30, minRadiusRatio: 0.25, winsNeeded: 2 },
+  ghostBoo: { radius: 70, knockback: 320, cooldown: 4 },
+};
+
+/** Số người đi tiếp sau một vòng loại: loại khoảng 1/3 (ít nhất 1 người), còn 2 thì vào chung kết. */
+export function cupNextCount(n: number): number {
+  return Math.max(2, n - Math.max(1, Math.floor(n / 3)));
+}
+
+/** Tổng số vòng (kể cả chung kết) cho n người chơi. */
+export function cupTotalRounds(n: number): number {
+  let rounds = 1;
+  while (n > 2) {
+    n = cupNextCount(n);
+    rounds++;
+  }
+  return rounds;
+}

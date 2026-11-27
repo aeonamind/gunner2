@@ -43,10 +43,10 @@ export class GameRoom extends Room {
       if (msg && typeof msg === "object") setInput(this.world, client.sessionId, msg);
     });
 
-    this.onMessage("start", (client: Client) => {
+    this.onMessage("start", (client: Client, msg?: { mode?: unknown }) => {
       if (client.sessionId !== this.world.hostId || this.world.phase !== "lobby") return;
       this.end = undefined;
-      startGame(this.world);
+      startGame(this.world, msg?.mode === "cup" ? "cup" : "survival");
     });
 
     this.onMessage("lobby", (client: Client) => {

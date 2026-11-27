@@ -1,7 +1,7 @@
 import type { Room } from "@colyseus/sdk";
 import Phaser from "phaser";
-import { EMOTES, PLAYER, PLAYER_COLORS, SHOP, WEAPONS } from "../../shared/config";
-import type { MapDef } from "../../shared/map";
+import { EMOTES, PLAYER, PLAYER_COLORS, ROUND_INFO, SHOP, WEAPONS } from "../../shared/config";
+import { mapById, type MapDef } from "../../shared/map";
 import { PROJECTILE_CODES, type EnemySnap, type PlayerSnap, type Snapshot } from "../../shared/protocol";
 import type { GameEvent } from "../../shared/world";
 import { ASSETS } from "./assets.gen";
@@ -79,6 +79,9 @@ export class GameScene extends Phaser.Scene {
   private under!: Phaser.GameObjects.Graphics; // bóng, vòng màu dưới chân, vòng hồi sinh
   private over!: Phaser.GameObjects.Graphics; // thanh máu, đạn quái
   private camTarget = { x: 0, y: 0 };
+  private mapObjects: Phaser.GameObjects.GameObject[] = [];
+  private floorG!: Phaser.GameObjects.Graphics;
+  private lastTiles = "";
   private bossFlash = 0;
 
   private keys!: Record<
@@ -129,12 +132,12 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
+    this.floorG = this.add.graphics().setDepth(D.floor + 0.5);
     this.drawMap();
     this.under = this.add.graphics().setDepth(D.under);
     this.over = this.add.graphics().setDepth(D.over);
 
     const cam = this.cameras.main;
-    cam.setBackgroundColor("#1d2a1f");
     cam.setBounds(-200, -200, this.map.width + 400, this.map.height + 400);
     cam.startFollow(this.camTarget, true, 0.12, 0.12);
     this.fitZoom();
@@ -170,25 +173,43 @@ export class GameScene extends Phaser.Scene {
 
   // ───────────── Bản đồ ─────────────
 
+  /** Vẽ (lại) bản đồ. Mỗi vòng Báo Thủ Cup có thể đổi bản đồ nên giữ danh sách để xóa. */
   private drawMap() {
-    const { width, height, pillars, pits } = this.map;
-    this.add.rectangle(0, 0, width, height, 0x40603f).setOrigin(0).setDepth(D.floor);
-    this.add.tileSprite(0, 0, width, height, "groundSpots").setOrigin(0).setTileScale(SCALE).setTint(0x557a55).setAlpha(0.55).setDepth(D.floor);
+    for (const o of this.mapObjects) o.destroy();
+    this.mapObjects = [];
+    this.lastTiles = "";
+    const keep = <T extends Phaser.GameObjects.GameObject>(o: T) => (this.mapObjects.push(o), o);
+    const { width, height, pillars, pits, floor } = this.map;
+    const cam = this.cameras.main;
 
-    // Mảng cỏ đậm trang trí (vị trí cố định theo bản đồ)
-    const rnd = new Phaser.Math.RandomDataGenerator(["gunner2"]);
-    for (let i = 0; i < 14; i++) {
-      this.add
-        .image(rnd.between(60, width - 60), rnd.between(60, height - 60), "groundBlob")
-        .setScale(SCALE * rnd.realInRange(0.6, 1.3))
-        .setAngle(rnd.angle())
-        .setTint(0x2f4a31)
-        .setAlpha(0.5)
-        .setDepth(D.decor);
+    if (floor.kind === "full") {
+      cam.setBackgroundColor("#1d2a1f");
+      keep(this.add.rectangle(0, 0, width, height, 0x40603f).setOrigin(0).setDepth(D.floor));
+      keep(this.add.tileSprite(0, 0, width, height, "groundSpots").setOrigin(0).setTileScale(SCALE).setTint(0x557a55).setAlpha(0.55).setDepth(D.floor));
+      // Mảng cỏ đậm trang trí (vị trí cố định theo bản đồ)
+      const rnd = new Phaser.Math.RandomDataGenerator(["gunner2"]);
+      for (let i = 0; i < 14; i++) {
+        keep(
+          this.add
+            .image(rnd.between(60, width - 60), rnd.between(60, height - 60), "groundBlob")
+            .setScale(SCALE * rnd.realInRange(0.6, 1.3))
+            .setAngle(rnd.angle())
+            .setTint(0x2f4a31)
+            .setAlpha(0.5)
+            .setDepth(D.decor),
+        );
+      }
+      const border = keep(this.add.graphics().setDepth(D.pits));
+      border.lineStyle(6, 0x2a3a2b, 1).strokeRect(-3, -3, width + 6, height + 6);
+    } else if (floor.kind === "tiles") {
+      cam.setBackgroundColor("#120d1f"); // vực sâu
+    } else {
+      cam.setBackgroundColor("#1565c0"); // biển
+      const waves = keep(this.add.tileSprite(-400, -400, width + 800, height + 800, "groundSpots").setOrigin(0).setTileScale(SCALE).setTint(0x64b5f6).setAlpha(0.25).setDepth(D.floor));
+      this.tweens.add({ targets: waves, tilePositionX: 200, duration: 8000, repeat: -1, yoyo: true });
     }
 
-    const g = this.add.graphics().setDepth(D.pits);
-    g.lineStyle(6, 0x2a3a2b, 1).strokeRect(-3, -3, width + 6, height + 6);
+    const g = keep(this.add.graphics().setDepth(D.pits));
     for (const p of pits) {
       for (let i = 0; i < 7; i++) g.fillStyle(0x000000, 0.2 + i * 0.12).fillCircle(p.x, p.y, p.r + 12 - i * (p.r / 6));
       g.lineStyle(3, 0x8d6e63, 0.9).strokeCircle(p.x, p.y, p.r + 2);
@@ -196,11 +217,65 @@ export class GameScene extends Phaser.Scene {
 
     pillars.forEach((p, i) => {
       const key = `rock${(i % 3) + 1}`;
-      const img = this.add.image(p.x, p.y, key);
+      const img = keep(this.add.image(p.x, p.y, key));
       const s = (p.r * 2.7) / img.width;
-      this.add.ellipse(p.x + 4, p.y + p.r * 0.45, p.r * 2.4, p.r * 1.1, 0x000000, 0.3).setDepth(D.entity + p.y - 1);
+      keep(this.add.ellipse(p.x + 4, p.y + p.r * 0.45, p.r * 2.4, p.r * 1.1, 0x000000, 0.3).setDepth(D.entity + p.y - 1));
       img.setScale(s).setOrigin(0.5, 0.62).setTint(0xb9c0c9).setDepth(D.entity + p.y);
     });
+  }
+
+  /** Phần sàn thay đổi theo thời gian: gạch nứt/sập, đảo co lại, chiếu. */
+  private drawDynamicFloor(s: Snapshot, time: number) {
+    const f = this.map.floor;
+    const g = this.floorG;
+    const cup = s.cup;
+    if (f.kind === "tiles") {
+      const tiles = cup?.tiles ?? "4".repeat(f.cols * f.rows);
+      const shaking = tiles.includes("1");
+      if (tiles !== this.lastTiles || shaking) {
+        this.lastTiles = tiles;
+        g.clear();
+        const colors = [0, 0xd84315, 0xe57373, 0xffcc80, 0xfff3e0];
+        for (let i = 0; i < tiles.length; i++) {
+          const st = Number(tiles[i]);
+          if (st === 0) continue;
+          const x = f.x0 + (i % f.cols) * f.size;
+          const y = f.y0 + Math.floor(i / f.cols) * f.size;
+          const jig = st === 1 ? Math.sin(time / 25 + i) * 3 : 0;
+          const checker = (i % f.cols) + Math.floor(i / f.cols);
+          g.fillStyle(0x5d4037, 1).fillRect(x + 2 + jig, y + 8, f.size - 4, f.size - 4); // cạnh gạch (độ dày)
+          g.fillStyle(st === 4 && checker % 2 ? 0xffe0b2 : colors[st], 1).fillRect(x + 2 + jig, y + 2, f.size - 4, f.size - 6);
+          // hoa văn gạch bông
+          if (st >= 3) {
+            g.fillStyle(0x4db6ac, 0.8).fillCircle(x + f.size / 2 + jig, y + f.size / 2 - 2, 10);
+            g.fillStyle(0xf06292, 0.8).fillCircle(x + f.size / 2 + jig, y + f.size / 2 - 2, 4);
+          }
+          if (st === 2) g.lineStyle(2, 0x4e342e, 0.8).lineBetween(x + 10, y + 14, x + f.size - 18, y + f.size - 16);
+        }
+      }
+    } else if (f.kind === "island") {
+      const r = cup?.islandR || f.r;
+      g.clear();
+      g.fillStyle(0x90caf9, 0.5).fillCircle(f.x, f.y, r + 14 + Math.sin(time / 300) * 4); // sóng vỗ
+      g.fillStyle(0xffe082).fillCircle(f.x, f.y, r);
+      g.fillStyle(0x81c784).fillCircle(f.x, f.y, Math.max(0, r - 28));
+      g.lineStyle(3, 0xffffff, 0.6).strokeCircle(f.x, f.y, r + 6);
+    } else if (this.lastTiles !== "full") {
+      g.clear();
+      this.lastTiles = "full";
+    }
+
+    // Chiếu (vòng Chiếm Cái Chiếu): thảm vàng nhấp nháy
+    if (cup?.zone && cup.kind === "zone") {
+      const [x, y, r] = cup.zone;
+      const pulse = 0.25 + Math.sin(time / 200) * 0.1;
+      this.under.fillStyle(0xffd54f, pulse).fillCircle(x, y, r);
+      this.under.lineStyle(5, 0xffb300, 0.9).strokeCircle(x, y, r);
+      for (let i = 0; i < 8; i++) {
+        const a = time / 900 + (i / 8) * Math.PI * 2;
+        this.under.fillStyle(0xffffff, 0.8).fillCircle(x + Math.cos(a) * r, y + Math.sin(a) * r, 4);
+      }
+    }
   }
 
   // ───────────── Mạng ─────────────
@@ -234,6 +309,10 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
+    if (s.map !== this.map.id) {
+      this.map = mapById(s.map);
+      this.drawMap();
+    }
     this.syncCrates(s);
     this.snap = s;
     for (const ev of s.events) this.onEvent(ev, s);
@@ -366,6 +445,18 @@ export class GameScene extends Phaser.Scene {
       }
       case "playerDowned": {
         const victim = this.nameOf(ev.id, s);
+        if (s.mode === "cup") {
+          const v = this.players.get(ev.id);
+          if (ev.cause === "pit" && v) {
+            // Rơi xuống vực: xoay tròn và nhỏ dần
+            const spr = this.add.sprite(ev.x, ev.y, animKey("player", "idle", v.variant)).setScale(SCALE).setDepth(D.pits + 0.5);
+            this.tweens.add({ targets: spr, scale: 0, angle: 720, duration: 900, ease: "Cubic.easeIn", onComplete: () => spr.destroy() });
+          }
+          sfx.fall();
+          const how = ev.cause === "pit" ? (ev.by ? `bị ${this.nameOf(ev.by, s)} hất xuống vực` : "tự rơi xuống vực") : "bị quái hạ gục";
+          this.hud.feed(`💫 ${victim} ${how}`);
+          break;
+        }
         if (ev.cause === "pit") {
           sfx.fall();
           this.hud.feed(ev.by ? `😈 ${this.nameOf(ev.by, s)} đẩy ${victim} xuống hố` : `🤡 ${victim} tự đi xuống hố`);
@@ -458,6 +549,45 @@ export class GameScene extends Phaser.Scene {
         if (p) this.popup(p.x, p.y - 50, def.emoji, 0xffffff, 36);
         break;
       }
+      case "round": {
+        // Thẻ giới thiệu vòng (HUD) đã hiện tên + luật, chỉ cần âm thanh
+        sfx.wave();
+        this.hud.feed(`${ROUND_INFO[ev.kind].emoji} Vòng ${ev.roundNo}: ${ROUND_INFO[ev.kind].name}`);
+        break;
+      }
+      case "roundStart":
+        sfx.wave();
+        this.hud.banner("BẮT ĐẦU!");
+        break;
+      case "roundEnd":
+        this.play("gameOver", 0.3);
+        for (const id of ev.eliminated) this.hud.feed(`❌ ${this.nameOf(id, s)} bị loại!`);
+        break;
+      case "zoneMove":
+        this.hud.feed("👑 Chiếu dời chỗ rồi! Chạy mau!");
+        this.popup(ev.x, ev.y - 40, "CHIẾU Ở ĐÂY!", 0xffd54f, 26);
+        break;
+      case "finalPoint":
+        sfx.coin();
+        this.hud.banner(ev.winner ? `${this.nameOf(ev.winner, s)} thắng ván ${ev.game}!` : `Ván ${ev.game}: HÒA — đá lại!`);
+        break;
+      case "champion":
+        this.play("explosion", 0.4);
+        this.hud.banner(`👑 ${this.nameOf(ev.id, s)} VÔ ĐỊCH!`);
+        for (let i = 0; i < 30; i++) {
+          const c = this.add.rectangle(this.camTarget.x + Phaser.Math.Between(-400, 400), this.camTarget.y - 400, 10, 6, Phaser.Math.RND.pick([0xff5252, 0xffd54f, 0x69f0ae, 0x40c4ff, 0xe040fb])).setDepth(D.popup);
+          this.tweens.add({ targets: c, y: c.y + Phaser.Math.Between(600, 900), angle: Phaser.Math.Between(180, 900), duration: Phaser.Math.Between(1500, 2600), onComplete: () => c.destroy() });
+        }
+        break;
+      case "boo": {
+        sfx.ghost();
+        const ring = this.add.circle(ev.x, ev.y, 10).setStrokeStyle(5, 0xcfefff, 0.9).setDepth(D.fx);
+        this.tweens.add({ targets: ring, radius: 86, alpha: 0, duration: 400, onComplete: () => ring.destroy() });
+        this.popup(ev.x, ev.y - 40, "HÙ!", 0xcfefff, 28);
+        break;
+      }
+      case "out":
+        break;
       case "emote": {
         const p = this.players.get(ev.id);
         if (p) this.popup(p.downed ? p.gx : p.x, (p.downed ? p.gy : p.y) - 60, EMOTES[ev.emote] ?? "", 0xffffff, 40);
@@ -522,6 +652,7 @@ export class GameScene extends Phaser.Scene {
     this.under.clear();
     this.over.clear();
 
+    this.drawDynamicFloor(s, time);
     this.syncWarnings(s);
     this.syncEnemies(s, k, dt, blink, time);
     this.syncPlayers(s, k, dt, blink, time);
@@ -661,6 +792,13 @@ export class GameScene extends Phaser.Scene {
       }
       v.gun.setVisible(false);
       v.weaponIcon.setVisible(false);
+      if (this.snap?.mode === "cup") {
+        // Báo Thủ Cup: người bị loại/ra khỏi vòng không để lại xác, chỉ còn hồn ma
+        v.sprite.setVisible(false);
+        v.label.setVisible(false);
+        return;
+      }
+      v.sprite.setVisible(true);
       v.sprite.setAlpha(0.85).setFlipX(false);
       v.label.setAlpha(0.6).setVisible(true);
       g.lineStyle(2, p.color, 0.45).strokeCircle(v.x, v.y, PLAYER.reviveRadius);
@@ -677,6 +815,7 @@ export class GameScene extends Phaser.Scene {
       v.downed = false;
       v.anim = ""; // ép đổi animation
     }
+    v.sprite.setVisible(true);
     const visible = !(p.invuln && !blink);
     const alpha = visible ? 1 : 0.25;
     v.sprite.setAlpha(alpha);

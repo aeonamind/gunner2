@@ -59,13 +59,31 @@
 
       <div id="lobby-panel" class="panel">
         <p>Sảnh chờ: cứ bắn nhau thoải mái, chưa mất máu đâu.</p>
-        <button id="btn-start" class="primary">Bắt đầu!</button>
+        <div class="row" id="mode-buttons">
+          <button id="btn-cup" class="primary" title="Nhiều vòng, loại dần tới chung kết 1v1">🏆 Báo Thủ Cup</button>
+          <button id="btn-start" title="Cùng nhau sống sót qua 10 đợt quái">🧟 Sinh tồn</button>
+        </div>
         <p id="lobby-wait">Đợi chủ phòng bắt đầu…</p>
+      </div>
+
+      <div id="round-card" class="round-card" hidden>
+        <div id="round-emoji" class="round-emoji"></div>
+        <div id="round-sub"></div>
+        <h2 id="round-name"></h2>
+        <p id="round-rules"></p>
+        <div id="round-count"></div>
+      </div>
+
+      <div id="round-results" class="round-card" hidden>
+        <h2 id="rr-title"></h2>
+        <ol id="rr-list"></ol>
+        <p id="rr-next"></p>
       </div>
 
       <div id="results" class="overlay" hidden>
         <div class="card">
           <h2 id="results-title"></h2>
+          <ol id="standings" hidden></ol>
           <ul id="awards"></ul>
           <div id="reveal-box">
             <h3>🎭 Ai đã nguyền ai?</h3>
