@@ -47,7 +47,8 @@ export interface CupState {
   champion: string | null;
 }
 
-const ROUND_MAP: Record<RoundKind, MapId> = { zone: "arena", fort: "arena", tiles: "tiles", ice: "rink", island: "island" };
+/** Bản đồ của từng kiểu vòng. */
+export const ROUND_MAP: Record<RoundKind, MapId> = { zone: "arena", fort: "arena", tiles: "tiles", ice: "rink", island: "island" };
 
 /** Các vị trí "chiếu" có thể dời tới (né cột, sát hố cho vui). */
 export const ZONE_SPOTS = [
