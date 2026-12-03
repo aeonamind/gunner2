@@ -70,7 +70,7 @@ describe("vũ khí hài", () => {
   it("súng gà: gà chạy tới quái rồi nổ, quái mất 3 máu, tính vào Trùm Nuôi Gà", () => {
     const w = playingWorld(["a"]);
     place(w, "a", 1100, 950);
-    const e = spawnEnemy(w, "grunt", 1300, 950);
+    const e = spawnEnemy(w, "grunt", 1200, 950); // gần để gà (chạy ngẫu nhiên) chắc chắn tới nơi
     e.hp = 3;
     e.stun = 99; // đứng yên cho dễ trúng
     giveWeapon(w, "a", "chicken");

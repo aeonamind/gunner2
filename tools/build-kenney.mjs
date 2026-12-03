@@ -119,6 +119,41 @@ const SINGLES = [
   ["rock1", redux("Tiles/rock.png"), 120],
   ["rock2", redux("Tiles/bush.png"), 120],
   ["rock3", redux("Tiles/boxCrate.png"), 100],
+  ["cactus", redux("Tiles/cactus.png"), 120], // sa mạc
+  ["crateTnt", redux("Tiles/boxExplosive.png"), 100], // hang dung nham
+];
+
+/**
+ * Súng lục + đạn vẽ bằng SVG theo kiểu phẳng của Kenney (màu khối, viền đậm mềm, vệt sáng).
+ * Ảnh súng hướng sang phải, báng ở ~30% bên trái (khớp setOrigin(0.3, 0.5) trong GameScene).
+ */
+const OUTLINE = "#2d3142";
+const VECTORS = [
+  [
+    "weapon",
+    48,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="48" viewBox="0 0 96 48">
+      <g stroke="${OUTLINE}" stroke-width="3.5" stroke-linejoin="round">
+        <path d="M18 22 h16 l-3 20 a3 3 0 0 1 -3 3 h-10 a3 3 0 0 1 -3 -3.5 z" fill="#a0603a"/>
+        <path d="M34 26 q4 10 12 6" fill="none"/>
+        <rect x="74" y="13" width="16" height="10" rx="3" fill="#4a5568"/>
+        <rect x="10" y="9" width="68" height="17" rx="6" fill="#8fa3bf"/>
+      </g>
+      <rect x="15" y="12" width="56" height="4" rx="2" fill="#fff" opacity="0.45"/>
+      <rect x="22" y="20" width="3" height="3" rx="1" fill="${OUTLINE}" opacity="0.5"/>
+      <rect x="30" y="20" width="3" height="3" rx="1" fill="${OUTLINE}" opacity="0.5"/>
+      <rect x="21" y="27" width="9" height="3" rx="1.5" fill="#c98455"/>
+    </svg>`,
+  ],
+  [
+    "bullet",
+    18,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36">
+      <circle cx="18" cy="18" r="15" fill="#ffb74d" opacity="0.35"/>
+      <circle cx="18" cy="18" r="9" fill="#ffd54f" stroke="#f57c00" stroke-width="3"/>
+      <circle cx="15" cy="15" r="3" fill="#fff" opacity="0.8"/>
+    </svg>`,
+  ],
 ];
 
 // ───────────────────────────── Tiện ích ảnh ─────────────────────────────
@@ -299,6 +334,17 @@ for (const [key, def] of Object.entries(CHARACTERS)) manifest.characters[key] = 
 
 console.log("Chướng ngại vật:");
 for (const s of SINGLES) manifest.images[s[0]] = await buildSingle(s);
+
+console.log("Súng & đạn (SVG):");
+for (const [key, size, svg] of VECTORS) {
+  const meta = await sharp(Buffer.from(svg)).metadata();
+  const long = Math.max(meta.width, meta.height);
+  const w = Math.round((meta.width / long) * size * RES);
+  const h = Math.round((meta.height / long) * size * RES);
+  await sharp(Buffer.from(svg), { density: 300 }).resize(w, h).png({ compressionLevel: 9 }).toFile(path.join(OUT_GFX, `${key}.png`));
+  manifest.images[key] = { file: `gfx/${key}.png`, width: w, height: h };
+  console.log(`  ${key}: ${w}×${h}`);
+}
 
 await writeFile(
   OUT_TS,

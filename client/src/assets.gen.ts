@@ -430,7 +430,7 @@ export const ASSETS = {
     "weapon": {
       "file": "gfx/weapon.png",
       "width": 96,
-      "height": 47
+      "height": 48
     },
     "bullet": {
       "file": "gfx/bullet.png",
@@ -466,6 +466,16 @@ export const ASSETS = {
       "file": "gfx/groundBlob.png",
       "width": 440,
       "height": 424
+    },
+    "cactus": {
+      "file": "gfx/cactus.png",
+      "width": 173,
+      "height": 240
+    },
+    "crateTnt": {
+      "file": "gfx/crateTnt.png",
+      "width": 200,
+      "height": 200
     }
   },
   "sounds": {

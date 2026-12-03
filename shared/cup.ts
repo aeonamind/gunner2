@@ -47,7 +47,7 @@ export interface CupState {
   champion: string | null;
 }
 
-const ROUND_MAP: Record<RoundKind, MapId> = { zone: "arena", fort: "arena", tiles: "tiles", island: "island" };
+const ROUND_MAP: Record<RoundKind, MapId> = { zone: "arena", fort: "arena", tiles: "tiles", ice: "rink", island: "island" };
 
 /** Các vị trí "chiếu" có thể dời tới (né cột, sát hố cho vui). */
 export const ZONE_SPOTS = [
@@ -211,6 +211,8 @@ export function updateCup(w: World, dt: number) {
       return updateFort(w, cup, dt);
     case "tiles":
       return updateTiles(w, cup, dt);
+    case "ice":
+      return updateIce(w, cup);
     case "island":
       return updateIsland(w, cup);
   }
@@ -323,6 +325,11 @@ export function tileIndex(f: Extract<Floor, { kind: "tiles" }>, x: number, y: nu
   const r = Math.floor((y - f.y0) / f.size);
   if (c < 0 || r < 0 || c >= f.cols || r >= f.rows) return -1;
   return r * f.cols + c;
+}
+
+// 🧊 Sân Băng: trơn trượt (xem frictionMul trong world.ts), rơi là bị loại
+function updateIce(w: World, cup: CupState) {
+  if (cup.elapsed >= CUP.ice.duration || aliveParticipants(w).length <= cup.keep) finishRound(w, standardRanking(w, cup));
 }
 
 // 🥊 Đảo Cuối Cùng (best of 3)

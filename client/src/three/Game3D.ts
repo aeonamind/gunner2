@@ -365,7 +365,7 @@ export class Game3D {
       const input = { seq, mx, my };
       this.pending.push(input);
       if (this.pending.length > 90) this.pending.shift();
-      predictStep(this.map, this.pred, input, this.speedOf(me), me.curses.includes("reverse"), DT);
+      predictStep(this.map, this.pred, input, this.speedOf(me), me.curses.includes("reverse"), DT, this.snap?.friction ?? 1);
     }
   }
 
@@ -419,7 +419,7 @@ export class Game3D {
     this.snap = s;
     if (me && this.canPredict(me)) {
       const server = { x: me.x, y: me.y, kx: me.k[0], ky: me.k[1] };
-      const r = reconcile(this.map, server, me.ack, this.pending, this.speedOf(me), me.curses.includes("reverse"), DT);
+      const r = reconcile(this.map, server, me.ack, this.pending, this.speedOf(me), me.curses.includes("reverse"), DT, s.friction);
       this.pending = r.pending;
       if (this.pred) {
         const dx = this.pred.x - r.state.x;
@@ -458,6 +458,10 @@ export class Game3D {
         return M.slipper();
       case "magnet":
         return M.glowBall(0x40c4ff, 0.12);
+      case "water":
+        return M.glowBall(0x81d4fa, 0.07);
+      case "cracker":
+        return M.glowBall(0xe53935, 0.12);
       default:
         return M.glowBall(0xb388ff, 0.13);
     }

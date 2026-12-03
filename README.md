@@ -26,8 +26,13 @@ npm run dev      # server (cổng 2567) + client (cổng 5173)
 - **Hộp vũ khí 🎁** rơi định kỳ, hết đạn thì quay về súng lục:
   🐔 Súng gà (gà chạy lung tung rồi nổ) · 🩴 Dép tổ ong (bay ra rồi quay về, đập trúng cả 2 chiều) ·
   📢 Loa phường (choáng + thổi văng mọi thứ xung quanh) · 🧲 Súng nam châm (hút người/quái về phía mình) ·
-  🔀 Súng hoán đổi (đổi chỗ với thứ trúng đạn, kể cả quái đứng mép hố…).
-- **Tiền chung 💰** từ giết quái và qua đợt. **Cửa hàng** mở giữa các đợt (12 giây, ai cũng bấm *Sẵn sàng* thì vào luôn):
+  🔀 Súng hoán đổi (đổi chỗ với thứ trúng đạn, kể cả quái đứng mép hố…) ·
+  💦 Súng nước (xịt liên tục, không sát thương nhưng đẩy mọi thứ — tưới quái hoặc bạn xuống hố) ·
+  🧨 Pháo Tết (lăn chậm dần rồi nổ ĐÙNG + 4 tiếng tạch xung quanh).
+- **Bối cảnh đổi theo đợt:** 🌿 đồng cỏ (1–3) · 🏜️ sa mạc (4–6) · ❄️ xứ tuyết (7–9, đất trơn: bị bắn văng xa gấp đôi) ·
+  🌋 hang dung nham (đợt 10).
+- **Tiền chung 💰** từ giết quái và qua đợt. **Cửa hàng** mở giữa các đợt (12 giây, ai cũng bấm *Sẵn sàng* thì vào luôn),
+  có dòng **xem trước đợt sau** (quái gì, bao nhiêu con, có đổi bối cảnh không):
   - Nâng cấp cho mình: +1 máu tối đa, +10% tốc chạy, bắn nhanh hơn, bát phở hồi đầy máu.
   - **Lời nguyền bí mật** cho bạn (kéo dài 1 đợt): đảo ngược phím, đầu to dễ trúng đạn, bắn ra tiếng xì hơi
     (thổi văng người đứng cạnh), giả làm quái. Không ai biết ai mua — cho đến màn hình kết quả.
@@ -49,6 +54,7 @@ Ví dụ 6 người: 6 → 4 → 3 → 2 → 🥊 (4 vòng). Thứ hạng mỗi 
 |---|---|
 | 👑 Chiếm Cái Chiếu | Đứng trên chiếu để ghi điểm (đông người thì chia nhau), chiếu dời chỗ mỗi 10 giây. Rơi hố thì 2 giây sau mọc lại. |
 | 🧟 Thủ Thành | Sống sót trước quái mọc liên tục. Bị hạ là bị loại, không ai hồi sinh. |
+| 🧊 Sân Băng | Hồ băng tròn, mặt băng cực trơn (trúng đạn là trượt dài). Rơi xuống hồ hoặc hố băng là bị loại. |
 | 🧱 Sàn Gạch Bông | Gạch nứt khi bị giẫm lâu và khi đạn bay qua (đạn phải bay ~90px mới làm nứt). Rơi xuống vực là bị loại. |
 | 🥊 Đảo Cuối Cùng | Chung kết 1v1 trên đảo co dần. Hất đối thủ xuống biển, thắng 2 ván là vô địch. |
 

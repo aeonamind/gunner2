@@ -2,10 +2,10 @@
 
 import type { Award, CurseReveal } from "./awards";
 import { CUP } from "./config";
-import type { CurseType, GameMode, RoundKind, ShopItemId, Skin, UpgradeType, WeaponType } from "./config";
+import type { Biome, CurseType, EnemyType, GameMode, RoundKind, ShopItemId, Skin, UpgradeType, WeaponType } from "./config";
 import type { RoundResult } from "./cup";
 import type { MapDef, MapId } from "./map";
-import { isShopOpen, type GameEvent, type Phase, type PlayerInput, type ProjectileKind, type World } from "./world";
+import { currentBiome, frictionMul, isShopOpen, type GameEvent, type Phase, type PlayerInput, type ProjectileKind, type World } from "./world";
 
 export const ROOM_NAME = "game";
 
@@ -109,7 +109,7 @@ export interface EnemySnap {
   ghost?: string; // id người chơi đang nhập hồn
 }
 
-export const PROJECTILE_CODES: ProjectileKind[] = ["pistol", "enemy", "chicken", "slipper", "magnet", "swap"];
+export const PROJECTILE_CODES: ProjectileKind[] = ["pistol", "enemy", "chicken", "slipper", "magnet", "swap", "water", "cracker"];
 
 /** Server → Client, mỗi tick */
 export interface Snapshot {
@@ -122,6 +122,11 @@ export interface Snapshot {
   breakLeft: number;
   shopOpen: boolean;
   money: number;
+  biome: Biome;
+  /** Hệ số ma sát knockback hiện tại (băng/tuyết < 1) — client dùng để dự đoán chuyển động. */
+  friction: number;
+  /** Lúc nghỉ giữa đợt: đợt sau có quái gì, bao nhiêu con. */
+  next: [type: EnemyType, count: number][] | null;
   players: PlayerSnap[];
   enemies: EnemySnap[];
   /** [id, x, y, loại (chỉ số trong PROJECTILE_CODES)] */
@@ -164,6 +169,12 @@ function cupSnap(w: World): CupSnap | null {
   };
 }
 
+function countTypes(list: EnemyType[]): [EnemyType, number][] {
+  const m = new Map<EnemyType, number>();
+  for (const t of list) m.set(t, (m.get(t) ?? 0) + 1);
+  return [...m];
+}
+
 const r1 = (n: number) => Math.round(n * 10) / 10;
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 
@@ -178,6 +189,9 @@ export function makeSnapshot(w: World, end?: { awards: Award[]; reveal: CurseRev
     breakLeft: w.phase === "playing" && w.waveState === "break" ? r1(Math.max(0, w.waveTimer)) : 0,
     shopOpen: isShopOpen(w),
     money: w.money,
+    biome: currentBiome(w),
+    friction: frictionMul(w),
+    next: isShopOpen(w) && w.nextQueue.length ? countTypes(w.nextQueue) : null,
     players: [...w.players.values()].map((p) => ({
       id: p.id,
       name: p.name,

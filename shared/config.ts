@@ -115,12 +115,29 @@ export const WAVES = {
   minSpawnDistance: 260, // không cho quái mọc ngay sát người chơi
 };
 
+// ───────────────────────────── Bối cảnh theo đợt ─────────────────────────────
+
+export type Biome = "grass" | "desert" | "snow" | "lava";
+
+/** friction: nhân với KNOCKBACK_FRICTION — tuyết trơn nên văng xa gấp đôi. */
+export const BIOMES: Record<Biome, { name: string; emoji: string; note: string; friction: number }> = {
+  grass: { name: "Đồng cỏ", emoji: "🌿", note: "", friction: 1 },
+  desert: { name: "Sa mạc", emoji: "🏜️", note: "Nắng gắt, xương rồng chắn đường", friction: 1 },
+  snow: { name: "Xứ tuyết", emoji: "❄️", note: "Đất trơn — bị bắn văng xa gấp đôi!", friction: 0.5 },
+  lava: { name: "Hang dung nham", emoji: "🌋", note: "Trận cuối. Hố toàn dung nham…", friction: 1 },
+};
+
+/** Đợt 1–3 cỏ, 4–6 sa mạc, 7–9 tuyết, 10 dung nham. */
+export function biomeForWave(wave: number): Biome {
+  return wave <= 3 ? "grass" : wave <= 6 ? "desert" : wave <= 9 ? "snow" : "lava";
+}
+
 export const PLAYER_COLORS = [0x4fc3f7, 0xffb74d, 0x81c784, 0xf06292, 0xba68c8, 0xfff176];
 
 // ───────────────────────────── Vũ khí nhặt được ─────────────────────────────
 
-export type WeaponType = "pistol" | "chicken" | "slipper" | "speaker" | "magnet" | "swap";
-export const SPECIAL_WEAPONS = ["chicken", "slipper", "speaker", "magnet", "swap"] as const;
+export type WeaponType = "pistol" | "chicken" | "slipper" | "speaker" | "magnet" | "swap" | "water" | "cracker";
+export const SPECIAL_WEAPONS = ["chicken", "slipper", "speaker", "magnet", "swap", "water", "cracker"] as const;
 
 export const WEAPONS = {
   /** Súng gà: gà chạy lung tung, chạm quái (hoặc hết giờ) thì nổ. Nổ văng luôn cả người chơi. */
@@ -133,6 +150,26 @@ export const WEAPONS = {
   magnet: { name: "Súng nam châm", emoji: "🧲", ammo: 12, fireDelay: 0.28, speed: 660, life: 1.2, damage: 1, pull: 520 },
   /** Súng hoán đổi: đổi chỗ với thứ bị bắn trúng. */
   swap: { name: "Súng hoán đổi", emoji: "🔀", ammo: 4, fireDelay: 0.7, speed: 720, life: 1.2 },
+  /** Súng nước: xịt liên tục, không gây sát thương nhưng đẩy mọi thứ — tưới bạn xuống hố. */
+  water: { name: "Súng nước", emoji: "💦", ammo: 45, fireDelay: 0.07, speed: 560, life: 0.5, spread: 0.12, push: 115 },
+  /** Pháo Tết: ném ra, lăn chậm dần rồi nổ ĐÙNG + 4 tiếng TẠCH xung quanh. */
+  cracker: {
+    name: "Pháo Tết",
+    emoji: "🧨",
+    ammo: 5,
+    fireDelay: 0.6,
+    speed: 560,
+    fuse: 0.6,
+    drag: 3,
+    radius: 70,
+    damage: 2,
+    knockback: 380,
+    pops: 4,
+    popDistance: 60,
+    popRadius: 45,
+    popDamage: 1,
+    popKnockback: 260,
+  },
 } as const;
 
 export const CRATES = { interval: 10, lobbyInterval: 4, firstDelay: 4, max: 2, pickupRadius: 30 };
@@ -181,13 +218,14 @@ export const EMOTE_COOLDOWN = 0.8;
 // ───────────────────────────── Báo Thủ Cup ─────────────────────────────
 
 export type GameMode = "survival" | "cup";
-export type RoundKind = "zone" | "fort" | "tiles" | "island";
-export const ELIMINATION_ROUNDS: RoundKind[] = ["zone", "fort", "tiles"];
+export type RoundKind = "zone" | "fort" | "tiles" | "ice" | "island";
+export const ELIMINATION_ROUNDS: RoundKind[] = ["zone", "fort", "tiles", "ice"];
 
 export const ROUND_INFO: Record<RoundKind, { name: string; emoji: string; rules: string }> = {
   zone: { name: "Chiếm Cái Chiếu", emoji: "👑", rules: "Đứng trên chiếu để ghi điểm. Bắn bạn văng ra khỏi chiếu!" },
   fort: { name: "Thủ Thành", emoji: "🧟", rules: "Sống sót trước bầy quái. Bị hạ là bị loại — không ai hồi sinh đâu!" },
   tiles: { name: "Sàn Gạch Bông", emoji: "🧱", rules: "Gạch nứt khi bị giẫm và khi đạn bay qua. Bắn nát sàn dưới chân bạn bè!" },
+  ice: { name: "Sân Băng", emoji: "🧊", rules: "Mặt băng trơn: trúng đạn là trượt dài. Rơi xuống hồ hay xuống hố là bị loại!" },
   island: { name: "Đảo Cuối Cùng", emoji: "🥊", rules: "Chung kết 1v1! Đảo co dần — hất đối thủ xuống nước. Thắng 2 ván là vô địch." },
 };
 
@@ -208,6 +246,7 @@ export const CUP = {
     decayAfter: 35, // sau chừng này giây, gạch tự mục dần để vòng chắc chắn kết thúc
     decayRate: 0.12,
   },
+  ice: { duration: 45, friction: 0.22 },
   island: { duration: 45, shrinkTime: 30, minRadiusRatio: 0.25, winsNeeded: 2 },
   ghostBoo: { radius: 70, knockback: 320, cooldown: 4 },
 };

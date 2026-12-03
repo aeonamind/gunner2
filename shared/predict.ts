@@ -20,12 +20,12 @@ export interface PredInput {
   my: number;
 }
 
-export function predictStep(map: MapDef, s: PredState, input: { mx: number; my: number }, speed: number, reverse: boolean, dt: number) {
+export function predictStep(map: MapDef, s: PredState, input: { mx: number; my: number }, speed: number, reverse: boolean, dt: number, friction = 1) {
   const m = norm(input.mx, input.my);
   const dir = reverse ? { x: -m.x, y: -m.y } : m;
   s.x += (dir.x * speed + s.kx) * dt;
   s.y += (dir.y * speed + s.ky) * dt;
-  const decay = Math.exp(-KNOCKBACK_FRICTION * dt);
+  const decay = Math.exp(-KNOCKBACK_FRICTION * friction * dt);
   s.kx *= decay;
   s.ky *= decay;
   s.x = clamp(s.x, PLAYER.radius, map.width - PLAYER.radius);
@@ -37,9 +37,9 @@ export function predictStep(map: MapDef, s: PredState, input: { mx: number; my: 
  * Có snapshot mới: lấy vị trí server (đã xử lý tới input `ack`) làm gốc,
  * rồi chạy lại các input server chưa nhận → vị trí dự đoán hiện tại.
  */
-export function reconcile(map: MapDef, server: PredState, ack: number, pending: PredInput[], speed: number, reverse: boolean, dt: number) {
+export function reconcile(map: MapDef, server: PredState, ack: number, pending: PredInput[], speed: number, reverse: boolean, dt: number, friction = 1) {
   const rest = pending.filter((i) => i.seq > ack);
   const s = { ...server };
-  for (const i of rest) predictStep(map, s, i, speed, reverse, dt);
+  for (const i of rest) predictStep(map, s, i, speed, reverse, dt, friction);
   return { state: s, pending: rest };
 }

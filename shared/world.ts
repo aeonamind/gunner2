@@ -2,6 +2,8 @@
 // server gọi step() 30 lần mỗi giây, còn test gọi step() để "tua nhanh" thời gian.
 
 import {
+  BIOMES,
+  biomeForWave,
   BIG_HEAD_HIT_SCALE,
   CRATES,
   ECONOMY,
@@ -24,6 +26,7 @@ import {
   WAVES,
   WEAPONS,
   CUP,
+  type Biome,
   type CurseType,
   type GameMode,
   type RoundKind,
@@ -151,7 +154,7 @@ export interface Enemy {
   };
 }
 
-export type ProjectileKind = "pistol" | "enemy" | "chicken" | "slipper" | "magnet" | "swap";
+export type ProjectileKind = "pistol" | "enemy" | "chicken" | "slipper" | "magnet" | "swap" | "water" | "cracker";
 
 export interface Bullet {
   id: number;
@@ -210,7 +213,7 @@ export type GameEvent =
   | { type: "crate"; x: number; y: number }
   | { type: "pickup"; id: string; weapon: WeaponType }
   | { type: "ammoOut"; id: string }
-  | { type: "explode"; x: number; y: number }
+  | { type: "explode"; x: number; y: number; r?: number; kind?: "cracker" }
   | { type: "speaker"; by: string; x: number; y: number }
   | { type: "swap"; by: string; x1: number; y1: number; x2: number; y2: number }
   | { type: "slipperCatch"; id: string; x: number; y: number }
@@ -246,6 +249,8 @@ export interface World {
   waveState: "break" | "spawning";
   waveTimer: number;
   spawnQueue: EnemyType[];
+  /** Quái của đợt tiếp theo, chọn sẵn từ lúc nghỉ để cửa hàng cho xem trước. */
+  nextQueue: EnemyType[];
   spawnCd: number;
   players: Map<string, Player>;
   enemies: Enemy[];
@@ -282,6 +287,7 @@ export function createWorld(opts: WorldOptions = {}): World {
     waveState: "break",
     waveTimer: 0,
     spawnQueue: [],
+    nextQueue: [],
     spawnCd: 0,
     players: new Map(),
     enemies: [],
@@ -388,6 +394,7 @@ export function startGame(w: World, mode: GameMode = "survival") {
   w.waveState = "break";
   w.waveTimer = WAVES.firstBreak;
   w.spawnQueue = [];
+  w.nextQueue = [];
   w.enemies = [];
   w.bullets = [];
   w.warnings = [];
@@ -434,6 +441,7 @@ export function backToLobby(w: World) {
   w.bullets = [];
   w.warnings = [];
   w.spawnQueue = [];
+  w.nextQueue = [];
   w.crates = [];
   w.crateTimer = CRATES.firstDelay;
   w.wave = 0;
@@ -544,6 +552,19 @@ export function step(w: World, dt: number) {
 
 // ───────────────────────────── Người chơi ─────────────────────────────
 
+/** Bối cảnh hiện tại: Sinh tồn đổi theo đợt; Cup thì vòng Sân Băng là tuyết, còn lại là cỏ. */
+export function currentBiome(w: World): Biome {
+  if (w.mode === "cup") return w.phase === "playing" && w.cup?.kind === "ice" ? "snow" : "grass";
+  if (w.phase === "lobby") return "grass";
+  return biomeForWave(Math.max(1, w.wave));
+}
+
+/** Hệ số ma sát knockback (băng/tuyết trơn → nhỏ hơn 1 → văng xa hơn). */
+export function frictionMul(w: World): number {
+  if (w.mode === "cup" && w.phase === "playing" && w.cup?.kind === "ice") return CUP.ice.friction;
+  return BIOMES[currentBiome(w)].friction;
+}
+
 export const alivePlayers = (w: World) => [...w.players.values()].filter((p) => p.state === "alive");
 
 export const playerSpeed = (p: Player) => PLAYER.speed * (1 + UPGRADE_EFFECT.speedPerLevel * p.upgrades.speed);
@@ -557,7 +578,7 @@ function moveInput(p: Player): Vec {
 }
 
 function updatePlayers(w: World, dt: number) {
-  const decay = Math.exp(-KNOCKBACK_FRICTION * dt);
+  const decay = Math.exp(-KNOCKBACK_FRICTION * frictionMul(w) * dt);
 
   for (const p of w.players.values()) p.reviving = false;
   const frozen = isFrozen(w);
@@ -701,7 +722,7 @@ function fireDelay(p: Player): number {
   return base * (1 - UPGRADE_EFFECT.fireRatePerLevel * p.upgrades.fireRate);
 }
 
-const RECOIL: Record<WeaponType, number> = { pistol: PISTOL.recoil, chicken: 60, slipper: 90, speaker: 0, magnet: 60, swap: 0 };
+const RECOIL: Record<WeaponType, number> = { pistol: PISTOL.recoil, chicken: 60, slipper: 90, speaker: 0, magnet: 60, swap: 0, water: 14, cracker: 50 };
 
 function newBullet(w: World, b: Omit<Bullet, "id" | "age" | "returning" | "hit">): Bullet {
   const bullet: Bullet = { ...b, id: w.nextId++, age: 0, returning: false, hit: [] };
@@ -732,6 +753,17 @@ function fireWeapon(w: World, p: Player) {
     case "speaker":
       speakerBlast(w, p);
       break;
+    case "water": {
+      const W = WEAPONS.water;
+      const a = p.aim + (w.rng.next() - 0.5) * 2 * W.spread;
+      newBullet(w, { kind: "water", team: "player", owner: p.id, x: mx, y: my, vx: Math.cos(a) * W.speed, vy: Math.sin(a) * W.speed, life: W.life });
+      break;
+    }
+    case "cracker": {
+      const C = WEAPONS.cracker;
+      newBullet(w, { kind: "cracker", team: "player", owner: p.id, x: mx, y: my, vx: dx * C.speed, vy: dy * C.speed, life: C.fuse });
+      break;
+    }
   }
 
   // Lực giật: đẩy người bắn lùi về phía sau
@@ -930,7 +962,7 @@ function possessedVelocity(w: World, e: Enemy, ghostOwner: Player): Vec {
 }
 
 function updateEnemies(w: World, dt: number) {
-  const decay = Math.exp(-KNOCKBACK_FRICTION * dt);
+  const decay = Math.exp(-KNOCKBACK_FRICTION * frictionMul(w) * dt);
 
   for (const e of w.enemies) {
     e.contactCd = Math.max(0, e.contactCd - dt);
@@ -1224,6 +1256,8 @@ function moveBullets(w: World, dt: number, collide: boolean) {
       alive = updateChicken(w, b, dt);
     } else if (b.kind === "slipper") {
       alive = updateSlipper(w, b, dt);
+    } else if (b.kind === "cracker") {
+      alive = updateCracker(w, b, dt);
     } else {
       alive = updateStraightBullet(w, b, dt);
     }
@@ -1273,6 +1307,20 @@ function updateStraightBullet(w: World, b: Bullet, dt: number): boolean {
   const hy = a.y + (to.y - a.y) * h.t;
   const dir = norm(b.vx, b.vy);
   const shooter = b.owner ? w.players.get(b.owner) : undefined;
+
+  if (b.kind === "water") {
+    // Nước: không sát thương, không hiệu ứng nổ — chỉ đẩy (đủ lâu thì quái cũng trượt xuống hố)
+    const W = WEAPONS.water;
+    if (h.kind === "enemy") {
+      const kb = h.e.type === "boss" ? W.push * 0.3 : W.push;
+      h.e.kx += dir.x * kb;
+      h.e.ky += dir.y * kb;
+      if (b.owner) h.e.lastHitBy = b.owner;
+    } else if (h.kind === "player") {
+      pushPlayer(w, h.p, b.owner, dir.x * W.push, dir.y * W.push, false);
+    }
+    return false;
+  }
 
   if (h.kind === "enemy") {
     if (b.team === "enemy") {
@@ -1361,21 +1409,57 @@ function updateChicken(w: World, b: Bullet, dt: number): boolean {
 
 function explodeChicken(w: World, b: Bullet) {
   const C = WEAPONS.chicken;
+  blast(w, b, C.explodeRadius, C.damage, C.knockback, b.owner, true);
+  w.events.push({ type: "explode", x: b.x, y: b.y });
+}
+
+/** Vụ nổ: sát thương + hất văng quái, hất văng người chơi (kể cả người ném). */
+function blast(w: World, at: Vec, radius: number, damage: number, knockback: number, owner: string | null, byChicken: boolean) {
   for (const e of w.enemies) {
-    const d = dist(e, b);
-    if (e.hp <= 0 || d > C.explodeRadius + e.radius) continue;
-    const away = d === 0 ? { x: 1, y: 0 } : norm(e.x - b.x, e.y - b.y);
-    e.kx += away.x * C.knockback;
-    e.ky += away.y * C.knockback;
-    hurtEnemy(w, e, C.damage, b.owner, true);
+    const d = dist(e, at);
+    if (e.hp <= 0 || d > radius + e.radius) continue;
+    const away = d === 0 ? { x: 1, y: 0 } : norm(e.x - at.x, e.y - at.y);
+    const kb = e.type === "boss" ? knockback * 0.3 : knockback;
+    e.kx += away.x * kb;
+    e.ky += away.y * kb;
+    hurtEnemy(w, e, damage, owner, byChicken);
   }
   for (const p of alivePlayers(w)) {
-    const d = dist(p, b);
-    if (d > C.explodeRadius) continue;
-    const away = d === 0 ? { x: 1, y: 0 } : norm(p.x - b.x, p.y - b.y);
-    pushPlayer(w, p, b.owner, away.x * C.knockback, away.y * C.knockback);
+    const d = dist(p, at);
+    if (d > radius) continue;
+    const away = d === 0 ? { x: 1, y: 0 } : norm(p.x - at.x, p.y - at.y);
+    pushPlayer(w, p, owner, away.x * knockback, away.y * knockback);
   }
-  w.events.push({ type: "explode", x: b.x, y: b.y });
+}
+
+/** Pháo Tết: lăn chậm dần, chạm quái hoặc hết ngòi thì nổ ĐÙNG + mấy tiếng TẠCH xung quanh. */
+function updateCracker(w: World, b: Bullet, dt: number): boolean {
+  const C = WEAPONS.cracker;
+  const drag = Math.exp(-C.drag * dt);
+  b.vx *= drag;
+  b.vy *= drag;
+  b.x += b.vx * dt;
+  b.y += b.vy * dt;
+  if (b.x < 10 || b.x > w.map.width - 10) b.vx = -b.vx;
+  if (b.y < 10 || b.y > w.map.height - 10) b.vy = -b.vy;
+  b.x = clamp(b.x, 10, w.map.width - 10);
+  b.y = clamp(b.y, 10, w.map.height - 10);
+  for (const pl of w.map.pillars) pushOut(b, 8, pl);
+  // Rơi hố / xuống nước: xịt
+  if (w.map.pits.some((pt) => dist(b, pt) < pt.r) || !onGround(w, b.x, b.y)) return false;
+  if (b.life <= 0 || w.enemies.some((e) => e.hp > 0 && dist(e, b) < e.radius + 10)) {
+    blast(w, b, C.radius, C.damage, C.knockback, b.owner, false);
+    w.events.push({ type: "explode", x: b.x, y: b.y, r: C.radius, kind: "cracker" });
+    const start = w.rng.next() * Math.PI * 2;
+    for (let i = 0; i < C.pops; i++) {
+      const a = start + (i / C.pops) * Math.PI * 2;
+      const pop = { x: b.x + Math.cos(a) * C.popDistance, y: b.y + Math.sin(a) * C.popDistance };
+      blast(w, pop, C.popRadius, C.popDamage, C.popKnockback, b.owner, false);
+      w.events.push({ type: "explode", x: pop.x, y: pop.y, r: C.popRadius, kind: "cracker" });
+    }
+    return false;
+  }
+  return true;
 }
 
 /** Dép tổ ong: bay ra, quay về người ném, xuyên qua mọi thứ trên đường. */
@@ -1494,10 +1578,13 @@ function updateWaves(w: World, dt: number) {
     // Ai cũng bấm Sẵn sàng → vào luôn (còn 1s cho kịp thở)
     const alive = alivePlayers(w);
     if (alive.length > 0 && alive.every((p) => p.ready)) w.waveTimer = Math.min(w.waveTimer, 1);
+    // Chọn sẵn quái đợt sau để cửa hàng cho xem trước
+    if (w.nextQueue.length === 0) w.nextQueue = composeWave(w, w.wave + 1, w.players.size);
     w.waveTimer -= dt;
     if (w.waveTimer > 0) return;
     w.wave++;
-    w.spawnQueue = composeWave(w, w.wave, w.players.size);
+    w.spawnQueue = w.nextQueue;
+    w.nextQueue = [];
     w.waveState = "spawning";
     w.spawnCd = 0;
     for (const p of w.players.values()) p.ready = false;
