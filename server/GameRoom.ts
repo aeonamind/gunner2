@@ -8,6 +8,7 @@ import {
   buy,
   createWorld,
   emote,
+  roll,
   removePlayer,
   setInput,
   setReady,
@@ -72,6 +73,7 @@ export class GameRoom extends Room {
       if (p && isSkin(msg?.skin)) p.skin = msg.skin;
     });
 
+    this.onMessage("roll", (client: Client) => roll(this.world, client.sessionId));
     this.onMessage("emote", (client: Client, msg: { emote?: number }) => {
       if (typeof msg?.emote === "number") emote(this.world, client.sessionId, msg.emote);
     });

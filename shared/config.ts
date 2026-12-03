@@ -17,6 +17,9 @@ export const PLAYER = {
   pushCreditTime: 1.5, // bị đẩy trong 1.5s trước khi rơi hố → tính công cho người đẩy
 };
 
+/** Lăn né: xung lực về hướng đang chạy (đứng yên thì theo hướng ngắm). Đang lăn thì đạn bay xuyên qua, không bị văng, không bắn được. */
+export const ROLL = { impulse: 950, time: 0.32, cooldown: 1.0 };
+
 /** Knockback giảm dần theo hàm mũ: k *= exp(-friction * dt) */
 export const KNOCKBACK_FRICTION = 7;
 
@@ -30,7 +33,7 @@ export const PISTOL = {
   friendlyKnockback: 430, // bắn trúng đồng đội: không mất máu nhưng văng xa
 };
 
-export type EnemyType = "grunt" | "shooter" | "boss";
+export type EnemyType = "grunt" | "shooter" | "boss" | "frog" | "snail" | "slime" | "slimelet";
 
 export const ENEMIES = {
   grunt: { hp: 2, radius: 16, speed: 120, contactDamage: 1, contactCooldown: 0.8, contactKnockback: 260 },
@@ -46,6 +49,37 @@ export const ENEMIES = {
     fireRange: 560,
     bulletSpeed: 330,
   },
+  /** Ếch: nháy đỏ rồi phóng tới (phóng = bị "văng" → phóng qua hố là rơi luôn). Trúng ai người đó văng xa. */
+  frog: {
+    hp: 2,
+    radius: 15,
+    speed: 80,
+    contactDamage: 1,
+    contactCooldown: 0.8,
+    contactKnockback: 260,
+    leapRange: 300,
+    leapCooldown: 2.6,
+    windup: 0.6,
+    leapTime: 0.45,
+    leapImpulse: 1100,
+    leapKnockback: 560,
+  },
+  /** Ốc: trúng đạn thì rụt vào vỏ (miễn sát thương) và trơn như đá — đẩy vỏ xuống hố hoặc húc quái khác. */
+  snail: {
+    hp: 4,
+    radius: 18,
+    speed: 50,
+    contactDamage: 1,
+    contactCooldown: 0.8,
+    contactKnockback: 240,
+    shellTime: 2.5,
+    shellFriction: 0.3, // nhân với KNOCKBACK_FRICTION → trượt xa hơn ~3 lần
+    bowlSpeed: 220, // vỏ trượt nhanh hơn mức này thì húc văng quái/người
+    bowlKnockback: 420,
+  },
+  /** Slime: chết (không phải rơi hố) thì tách thành 2 slime con. */
+  slime: { hp: 3, radius: 18, speed: 85, contactDamage: 1, contactCooldown: 0.8, contactKnockback: 220, splitInto: 2, splitImpulse: 380 },
+  slimelet: { hp: 1, radius: 11, speed: 140, contactDamage: 1, contactCooldown: 0.8, contactKnockback: 160 },
   boss: {
     hp: 45,
     radius: 42,
@@ -63,7 +97,8 @@ export const ENEMIES = {
   },
 } as const;
 
-export const ENEMY_BULLET = { damage: 1, knockback: 160, life: 3 };
+/** enemyKnockback: đạn quái trúng quái khác (bắn nhầm đồng bọn — luật văng áp dụng cho cả quái). */
+export const ENEMY_BULLET = { damage: 1, knockback: 160, life: 3, enemyKnockback: 240 };
 
 /** Quái chỉ rơi xuống hố khi đang bị đẩy đủ mạnh (tự đi thì biết né). */
 export const ENEMY_PIT_FALL_SPEED = 120;
@@ -109,7 +144,7 @@ export const GHOST = { speed: 270, possessRange: 50, possessTime: 8, possessCool
 // ───────────────────────────── Tiền & cửa hàng ─────────────────────────────
 
 export const ECONOMY = {
-  killReward: { grunt: 1, shooter: 2, boss: 15 } as Record<EnemyType, number>,
+  killReward: { grunt: 1, shooter: 2, boss: 15, frog: 2, snail: 3, slime: 1, slimelet: 1 } as Record<EnemyType, number>,
   waveBonusPerPlayer: 3,
 };
 

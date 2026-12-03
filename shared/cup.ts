@@ -4,7 +4,7 @@
 import { CUP, ELIMINATION_ROUNDS, WAVES, cupNextCount, cupTotalRounds, type RoundKind } from "./config";
 import { mapById, type Floor, type MapId } from "./map";
 import { dist } from "./math";
-import { pickSpawnPoint, reviveNow, spawnEnemy, type Bullet, type Player, type World } from "./world";
+import { pickSpawnPoint, pickWaveEnemy, reviveNow, spawnEnemy, type Bullet, type Player, type World } from "./world";
 
 export interface RoundResult {
   roundNo: number;
@@ -278,7 +278,8 @@ function updateFort(w: World, cup: CupState, dt: number) {
     const t = Math.min(1, cup.elapsed / F.duration);
     cup.spawnCd = F.spawnEvery + (F.spawnEveryEnd - F.spawnEvery) * t;
     const pos = pickSpawnPoint(w);
-    const type = w.rng.next() < F.shooterChance * t + 0.05 ? "shooter" : "grunt";
+    // Nửa sau vòng: trộn thêm ếch (phóng hất người) và slime như đợt 4+ của Sinh tồn
+    const type = t > 0.5 && w.rng.next() < 0.35 ? pickWaveEnemy(w, 5) : w.rng.next() < F.shooterChance * t + 0.05 ? "shooter" : "grunt";
     w.warnings.push({ id: w.nextId++, type, x: pos.x, y: pos.y, timer: WAVES.spawnWarning });
   }
 

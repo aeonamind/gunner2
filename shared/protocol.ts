@@ -23,6 +23,7 @@ export interface ClientMessages {
   buy: BuyMsg;
   ready: { ready: boolean };
   emote: { emote: number };
+  roll: void;
 }
 
 export interface BuyMsg {
@@ -69,6 +70,9 @@ export interface PlayerSnap {
   /** Knockback hiện tại [kx, ky] và input cuối server đã xử lý — để client dự đoán chuyển động của chính mình. */
   k: [kx: number, ky: number];
   ack: number;
+  /** Đang lăn né / lăn được chưa (hết hồi chiêu). */
+  roll: boolean;
+  rollReady: boolean;
 }
 
 export interface CupSnap {
@@ -100,7 +104,7 @@ export interface EnemySnap {
   hp: number;
   hpMax: number;
   r: number;
-  st?: string; // trạng thái boss
+  st?: string; // trạng thái boss, hoặc chiêu của ếch/ốc ("windup" | "leap" | "shell")
   stun: boolean;
   ghost?: string; // id người chơi đang nhập hồn
 }
@@ -197,6 +201,8 @@ export function makeSnapshot(w: World, end?: { awards: Award[]; reveal: CurseRev
       skin: p.skin,
       k: [r1(p.kx), r1(p.ky)],
       ack: p.inputSeq,
+      roll: p.rollT > 0,
+      rollReady: p.rollCd <= 0,
     })),
     enemies: w.enemies.map((e) => ({
       id: e.id,
@@ -206,7 +212,7 @@ export function makeSnapshot(w: World, end?: { awards: Award[]; reveal: CurseRev
       hp: e.hp,
       hpMax: e.hpMax,
       r: e.radius,
-      st: e.boss?.state,
+      st: e.boss?.state ?? (e.act || undefined),
       stun: e.stun > 0,
       ghost: e.possessedBy ?? undefined,
     })),

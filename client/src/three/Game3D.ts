@@ -87,6 +87,9 @@ interface TileView {
   baseColor: number;
 }
 
+/** Màu quái thường trong bản 3D (bản 2D dùng sprite Kenney). */
+const BLOB_COLORS: Record<string, number> = { grunt: 0x8e5bd6, frog: 0x7cb342, snail: 0xf06292, slime: 0x9ccc65, slimelet: 0x4fc3f7 };
+
 export class Game3D {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
@@ -306,6 +309,10 @@ export class Game3D {
       if (e.code === "KeyB") this.hud.toggleShop();
       const n = ["Digit1", "Digit2", "Digit3", "Digit4"].indexOf(e.code);
       if (n >= 0) this.room.send("emote", { emote: n });
+      if (e.code === "Space") {
+        e.preventDefault();
+        this.room.send("roll");
+      }
     });
     addEventListener("keyup", (e) => this.keys.delete(e.code));
     addEventListener("blur", () => {
@@ -315,6 +322,7 @@ export class Game3D {
     const canvas = this.renderer.domElement;
     canvas.addEventListener("pointerdown", (e) => {
       if (e.button === 0) this.fire = true;
+      if (e.button === 2) this.room.send("roll");
       (document.activeElement as HTMLElement | null)?.blur?.();
     });
     addEventListener("pointerup", (e) => {
@@ -1075,7 +1083,12 @@ export class Game3D {
       seen.add(e.id);
       let v = this.enemies.get(e.id);
       if (!v) {
-        const model = e.type === "boss" ? M.grumpBlob(0xd64b6b, 1.9) : e.type === "shooter" ? M.grumpBlob(0x4db6ac, 0.8, true) : M.grumpBlob(0x8e5bd6, 0.8);
+        const model =
+          e.type === "boss"
+            ? M.grumpBlob(0xd64b6b, 1.9)
+            : e.type === "shooter"
+              ? M.grumpBlob(0x4db6ac, 0.8, true)
+              : M.grumpBlob(BLOB_COLORS[e.type] ?? 0x8e5bd6, e.type === "slimelet" ? 0.55 : 0.8);
         const stars = new THREE.Group();
         for (let i = 0; i < 3; i++) stars.add(new THREE.Mesh(new THREE.OctahedronGeometry(0.08), new THREE.MeshBasicMaterial({ color: 0xffeb3b })));
         const ring = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.6, 32), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false }));
