@@ -17,6 +17,9 @@ export const PLAYER = {
   pushCreditTime: 1.5, // bị đẩy trong 1.5s trước khi rơi hố → tính công cho người đẩy
 };
 
+/** Lăn né: xung lực về hướng đang chạy (đứng yên thì theo hướng ngắm). Đang lăn thì đạn bay xuyên qua, không bị văng, không bắn được. */
+export const ROLL = { impulse: 950, time: 0.32, cooldown: 1.0 };
+
 /** Knockback giảm dần theo hàm mũ: k *= exp(-friction * dt) */
 export const KNOCKBACK_FRICTION = 7;
 
@@ -30,7 +33,7 @@ export const PISTOL = {
   friendlyKnockback: 430, // bắn trúng đồng đội: không mất máu nhưng văng xa
 };
 
-export type EnemyType = "grunt" | "shooter" | "boss";
+export type EnemyType = "grunt" | "shooter" | "boss" | "frog" | "snail" | "slime" | "slimelet";
 
 export const ENEMIES = {
   grunt: { hp: 2, radius: 16, speed: 120, contactDamage: 1, contactCooldown: 0.8, contactKnockback: 260 },
@@ -46,6 +49,37 @@ export const ENEMIES = {
     fireRange: 560,
     bulletSpeed: 330,
   },
+  /** Ếch: nháy đỏ rồi phóng tới (phóng = bị "văng" → phóng qua hố là rơi luôn). Trúng ai người đó văng xa. */
+  frog: {
+    hp: 2,
+    radius: 15,
+    speed: 80,
+    contactDamage: 1,
+    contactCooldown: 0.8,
+    contactKnockback: 260,
+    leapRange: 300,
+    leapCooldown: 2.6,
+    windup: 0.6,
+    leapTime: 0.45,
+    leapImpulse: 1100,
+    leapKnockback: 560,
+  },
+  /** Ốc: trúng đạn thì rụt vào vỏ (miễn sát thương) và trơn như đá — đẩy vỏ xuống hố hoặc húc quái khác. */
+  snail: {
+    hp: 4,
+    radius: 18,
+    speed: 50,
+    contactDamage: 1,
+    contactCooldown: 0.8,
+    contactKnockback: 240,
+    shellTime: 2.5,
+    shellFriction: 0.3, // nhân với KNOCKBACK_FRICTION → trượt xa hơn ~3 lần
+    bowlSpeed: 220, // vỏ trượt nhanh hơn mức này thì húc văng quái/người
+    bowlKnockback: 420,
+  },
+  /** Slime: chết (không phải rơi hố) thì tách thành 2 slime con. */
+  slime: { hp: 3, radius: 18, speed: 85, contactDamage: 1, contactCooldown: 0.8, contactKnockback: 220, splitInto: 2, splitImpulse: 380 },
+  slimelet: { hp: 1, radius: 11, speed: 140, contactDamage: 1, contactCooldown: 0.8, contactKnockback: 160 },
   boss: {
     hp: 45,
     radius: 42,
@@ -63,7 +97,8 @@ export const ENEMIES = {
   },
 } as const;
 
-export const ENEMY_BULLET = { damage: 1, knockback: 160, life: 3 };
+/** enemyKnockback: đạn quái trúng quái khác (bắn nhầm đồng bọn — luật văng áp dụng cho cả quái). */
+export const ENEMY_BULLET = { damage: 1, knockback: 160, life: 3, enemyKnockback: 240 };
 
 /** Quái chỉ rơi xuống hố khi đang bị đẩy đủ mạnh (tự đi thì biết né). */
 export const ENEMY_PIT_FALL_SPEED = 120;
@@ -80,12 +115,29 @@ export const WAVES = {
   minSpawnDistance: 260, // không cho quái mọc ngay sát người chơi
 };
 
+// ───────────────────────────── Bối cảnh theo đợt ─────────────────────────────
+
+export type Biome = "grass" | "desert" | "snow" | "lava";
+
+/** friction: nhân với KNOCKBACK_FRICTION — tuyết trơn nên văng xa gấp đôi. */
+export const BIOMES: Record<Biome, { name: string; emoji: string; note: string; friction: number }> = {
+  grass: { name: "Đồng cỏ", emoji: "🌿", note: "", friction: 1 },
+  desert: { name: "Sa mạc", emoji: "🏜️", note: "Nắng gắt, xương rồng chắn đường", friction: 1 },
+  snow: { name: "Xứ tuyết", emoji: "❄️", note: "Đất trơn — bị bắn văng xa gấp đôi!", friction: 0.5 },
+  lava: { name: "Hang dung nham", emoji: "🌋", note: "Trận cuối. Hố toàn dung nham…", friction: 1 },
+};
+
+/** Đợt 1–3 cỏ, 4–6 sa mạc, 7–9 tuyết, 10 dung nham. */
+export function biomeForWave(wave: number): Biome {
+  return wave <= 3 ? "grass" : wave <= 6 ? "desert" : wave <= 9 ? "snow" : "lava";
+}
+
 export const PLAYER_COLORS = [0x4fc3f7, 0xffb74d, 0x81c784, 0xf06292, 0xba68c8, 0xfff176];
 
 // ───────────────────────────── Vũ khí nhặt được ─────────────────────────────
 
-export type WeaponType = "pistol" | "chicken" | "slipper" | "speaker" | "magnet" | "swap";
-export const SPECIAL_WEAPONS = ["chicken", "slipper", "speaker", "magnet", "swap"] as const;
+export type WeaponType = "pistol" | "chicken" | "slipper" | "speaker" | "magnet" | "swap" | "water" | "cracker";
+export const SPECIAL_WEAPONS = ["chicken", "slipper", "speaker", "magnet", "swap", "water", "cracker"] as const;
 
 export const WEAPONS = {
   /** Súng gà: gà chạy lung tung, chạm quái (hoặc hết giờ) thì nổ. Nổ văng luôn cả người chơi. */
@@ -98,6 +150,26 @@ export const WEAPONS = {
   magnet: { name: "Súng nam châm", emoji: "🧲", ammo: 12, fireDelay: 0.28, speed: 660, life: 1.2, damage: 1, pull: 520 },
   /** Súng hoán đổi: đổi chỗ với thứ bị bắn trúng. */
   swap: { name: "Súng hoán đổi", emoji: "🔀", ammo: 4, fireDelay: 0.7, speed: 720, life: 1.2 },
+  /** Súng nước: xịt liên tục, không gây sát thương nhưng đẩy mọi thứ — tưới bạn xuống hố. */
+  water: { name: "Súng nước", emoji: "💦", ammo: 45, fireDelay: 0.07, speed: 560, life: 0.5, spread: 0.12, push: 115 },
+  /** Pháo Tết: ném ra, lăn chậm dần rồi nổ ĐÙNG + 4 tiếng TẠCH xung quanh. */
+  cracker: {
+    name: "Pháo Tết",
+    emoji: "🧨",
+    ammo: 5,
+    fireDelay: 0.6,
+    speed: 560,
+    fuse: 0.6,
+    drag: 3,
+    radius: 70,
+    damage: 2,
+    knockback: 380,
+    pops: 4,
+    popDistance: 60,
+    popRadius: 45,
+    popDamage: 1,
+    popKnockback: 260,
+  },
 } as const;
 
 export const CRATES = { interval: 10, lobbyInterval: 4, firstDelay: 4, max: 2, pickupRadius: 30 };
@@ -109,7 +181,7 @@ export const GHOST = { speed: 270, possessRange: 50, possessTime: 8, possessCool
 // ───────────────────────────── Tiền & cửa hàng ─────────────────────────────
 
 export const ECONOMY = {
-  killReward: { grunt: 1, shooter: 2, boss: 15 } as Record<EnemyType, number>,
+  killReward: { grunt: 1, shooter: 2, boss: 15, frog: 2, snail: 3, slime: 1, slimelet: 1 } as Record<EnemyType, number>,
   waveBonusPerPlayer: 3,
 };
 
@@ -146,13 +218,14 @@ export const EMOTE_COOLDOWN = 0.8;
 // ───────────────────────────── Báo Thủ Cup ─────────────────────────────
 
 export type GameMode = "survival" | "cup";
-export type RoundKind = "zone" | "fort" | "tiles" | "island";
-export const ELIMINATION_ROUNDS: RoundKind[] = ["zone", "fort", "tiles"];
+export type RoundKind = "zone" | "fort" | "tiles" | "ice" | "island";
+export const ELIMINATION_ROUNDS: RoundKind[] = ["zone", "fort", "tiles", "ice"];
 
 export const ROUND_INFO: Record<RoundKind, { name: string; emoji: string; rules: string }> = {
   zone: { name: "Chiếm Cái Chiếu", emoji: "👑", rules: "Đứng trên chiếu để ghi điểm. Bắn bạn văng ra khỏi chiếu!" },
   fort: { name: "Thủ Thành", emoji: "🧟", rules: "Sống sót trước bầy quái. Bị hạ là bị loại — không ai hồi sinh đâu!" },
   tiles: { name: "Sàn Gạch Bông", emoji: "🧱", rules: "Gạch nứt khi bị giẫm và khi đạn bay qua. Bắn nát sàn dưới chân bạn bè!" },
+  ice: { name: "Sân Băng", emoji: "🧊", rules: "Mặt băng trơn: trúng đạn là trượt dài. Rơi xuống hồ hay xuống hố là bị loại!" },
   island: { name: "Đảo Cuối Cùng", emoji: "🥊", rules: "Chung kết 1v1! Đảo co dần — hất đối thủ xuống nước. Thắng 2 ván là vô địch." },
 };
 
@@ -173,6 +246,7 @@ export const CUP = {
     decayAfter: 35, // sau chừng này giây, gạch tự mục dần để vòng chắc chắn kết thúc
     decayRate: 0.12,
   },
+  ice: { duration: 45, friction: 0.22 },
   island: { duration: 45, shrinkTime: 30, minRadiusRatio: 0.25, winsNeeded: 2 },
   ghostBoo: { radius: 70, knockback: 320, cooldown: 4 },
 };

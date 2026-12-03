@@ -4,7 +4,7 @@
 import { CUP, ELIMINATION_ROUNDS, WAVES, cupNextCount, cupTotalRounds, type RoundKind } from "./config";
 import { mapById, type Floor, type MapId } from "./map";
 import { dist } from "./math";
-import { pickSpawnPoint, reviveNow, spawnEnemy, type Bullet, type Player, type World } from "./world";
+import { pickSpawnPoint, pickWaveEnemy, reviveNow, spawnEnemy, type Bullet, type Player, type World } from "./world";
 
 export interface RoundResult {
   roundNo: number;
@@ -47,7 +47,7 @@ export interface CupState {
   champion: string | null;
 }
 
-const ROUND_MAP: Record<RoundKind, MapId> = { zone: "arena", fort: "arena", tiles: "tiles", island: "island" };
+const ROUND_MAP: Record<RoundKind, MapId> = { zone: "arena", fort: "arena", tiles: "tiles", ice: "rink", island: "island" };
 
 /** Các vị trí "chiếu" có thể dời tới (né cột, sát hố cho vui). */
 export const ZONE_SPOTS = [
@@ -211,6 +211,8 @@ export function updateCup(w: World, dt: number) {
       return updateFort(w, cup, dt);
     case "tiles":
       return updateTiles(w, cup, dt);
+    case "ice":
+      return updateIce(w, cup);
     case "island":
       return updateIsland(w, cup);
   }
@@ -278,7 +280,8 @@ function updateFort(w: World, cup: CupState, dt: number) {
     const t = Math.min(1, cup.elapsed / F.duration);
     cup.spawnCd = F.spawnEvery + (F.spawnEveryEnd - F.spawnEvery) * t;
     const pos = pickSpawnPoint(w);
-    const type = w.rng.next() < F.shooterChance * t + 0.05 ? "shooter" : "grunt";
+    // Nửa sau vòng: trộn thêm ếch (phóng hất người) và slime như đợt 4+ của Sinh tồn
+    const type = t > 0.5 && w.rng.next() < 0.35 ? pickWaveEnemy(w, 5) : w.rng.next() < F.shooterChance * t + 0.05 ? "shooter" : "grunt";
     w.warnings.push({ id: w.nextId++, type, x: pos.x, y: pos.y, timer: WAVES.spawnWarning });
   }
 
@@ -322,6 +325,11 @@ export function tileIndex(f: Extract<Floor, { kind: "tiles" }>, x: number, y: nu
   const r = Math.floor((y - f.y0) / f.size);
   if (c < 0 || r < 0 || c >= f.cols || r >= f.rows) return -1;
   return r * f.cols + c;
+}
+
+// 🧊 Sân Băng: trơn trượt (xem frictionMul trong world.ts), rơi là bị loại
+function updateIce(w: World, cup: CupState) {
+  if (cup.elapsed >= CUP.ice.duration || aliveParticipants(w).length <= cup.keep) finishRound(w, standardRanking(w, cup));
 }
 
 // 🥊 Đảo Cuối Cùng (best of 3)

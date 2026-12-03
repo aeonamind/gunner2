@@ -13,7 +13,7 @@ export type Floor =
   | { kind: "tiles"; x0: number; y0: number; cols: number; rows: number; size: number }
   | { kind: "island"; x: number; y: number; r: number };
 
-export type MapId = "arena" | "tiles" | "island";
+export type MapId = "arena" | "tiles" | "island" | "rink";
 
 export interface MapDef {
   id: MapId;
@@ -113,6 +113,27 @@ export function islandMap(): MapDef {
   };
 }
 
+/** Sân Băng: hồ băng tròn (ngoài mép là nước), 2 hố băng và 2 cột để bắn dội. */
+export function rinkMap(): MapDef {
+  const { width: w, height: h } = ARENA;
+  return {
+    id: "rink",
+    width: w,
+    height: h,
+    floor: { kind: "island", x: w / 2, y: h / 2, r: 440 },
+    pillars: [
+      { x: w / 2, y: h / 2 - 250, r: 26 },
+      { x: w / 2, y: h / 2 + 250, r: 26 },
+    ],
+    pits: [
+      { x: w / 2 - 240, y: h / 2, r: 55 },
+      { x: w / 2 + 240, y: h / 2, r: 55 },
+    ],
+    playerSpawns: ring(w / 2, h / 2, 130, 8, Math.PI / 8),
+    enemySpawns: [],
+  };
+}
+
 export function mapById(id: MapId): MapDef {
-  return id === "tiles" ? tilesMap() : id === "island" ? islandMap() : defaultMap();
+  return id === "tiles" ? tilesMap() : id === "island" ? islandMap() : id === "rink" ? rinkMap() : defaultMap();
 }

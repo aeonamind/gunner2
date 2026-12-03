@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { computeAwards } from "../awards";
-import { CUP, cupNextCount, cupTotalRounds, type RoundKind } from "../config";
+import { CUP, cupNextCount, cupTotalRounds, type RoundKind, ELIMINATION_ROUNDS } from "../config";
 import { onGround, tileIndex } from "../cup";
 import { addPlayer, backToLobby, buy, createWorld, removePlayer, setInput, spawnEnemy, startGame, step, type World } from "../world";
 import { DT, run, runUntil } from "./helpers";
@@ -54,7 +54,9 @@ describe("lịch loại", () => {
     const h = cup(w).history;
     expect(h.map((r) => r.ranking.length)).toEqual([6, 4, 3, 2]);
     expect(h.map((r) => r.eliminated.length)).toEqual([2, 1, 1, 1]);
-    expect(h.slice(0, 3).map((r) => r.kind).sort()).toEqual(["fort", "tiles", "zone"]); // mỗi kiểu một lần
+    const first = h.slice(0, 3).map((r) => r.kind);
+    expect(new Set(first).size).toBe(3); // không lặp kiểu vòng cho tới khi chơi hết
+    for (const k of first) expect(ELIMINATION_ROUNDS).toContain(k);
     expect(h[3].kind).toBe("island");
     const champ = cup(w).champion!;
     expect(champ).toBe(h[3].ranking[0]);

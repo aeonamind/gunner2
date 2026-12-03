@@ -59,5 +59,12 @@ export const sfx = {
   coin: () => tone(1300, 1800, 0.12, "square", 0.04),
   ghost: () => tone(700, 250, 0.6, "sine", 0.08),
   curse: () => tone(300, 120, 0.5, "triangle", 0.08),
+  whoosh: () => tone(500, 140, 0.18, "triangle", 0.06), // lăn né
+  ribbit: () => {
+    tone(260, 180, 0.08, "square", 0.05);
+    setTimeout(() => tone(300, 160, 0.1, "square", 0.05), 110);
+  },
+  clack: () => tone(1500, 700, 0.05, "square", 0.06), // ốc rụt vỏ
+  splat: () => tone(140, 60, 0.2, "sine", 0.12), // slime tách đôi
   toggleMute: () => (muted = !muted),
 };

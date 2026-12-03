@@ -8,6 +8,10 @@ const nameInput = $<HTMLInputElement>("name");
 const codeInput = $<HTMLInputElement>("code");
 const errorEl = $("menu-error");
 
+/** ?3d → vẽ bằng Three.js (cần WebGL2); mặc định 2D. Chọn ngoại hình chỉ có ở bản 3D. */
+const use3d = new URLSearchParams(location.search).has("3d") && hasWebGL();
+for (const el of document.querySelectorAll<HTMLElement>(".skin-pick")) el.hidden = !use3d;
+
 // Ngoại hình 3D: chọn ở menu (gửi kèm khi vào phòng) hoặc trong sảnh chờ
 let skin: Skin = isSkin(localStorage.getItem("gunner2.skin")) ? (localStorage.getItem("gunner2.skin") as Skin) : "gummy";
 let currentRoom: Room | null = null;
@@ -36,7 +40,7 @@ async function enter(join: () => Promise<Room>) {
     room.onMessage("snap", () => {});
     const welcome = await new Promise<WelcomeMsg>((resolve) => room.onMessage("welcome", resolve));
     $("menu").hidden = true;
-    history.replaceState(null, "", `?room=${welcome.code}${new URLSearchParams(location.search).has("2d") ? "&2d" : ""}`);
+    history.replaceState(null, "", `?room=${welcome.code}${use3d ? "&3d" : ""}`);
     currentRoom = room;
     await startGame(room, welcome);
   } catch (err) {
@@ -62,10 +66,9 @@ codeInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter") $("btn-join").click();
 });
 
-/** Mặc định vẽ 3D; thêm ?2d vào link để dùng bản 2D cũ (máy yếu). */
+/** Mặc định vẽ 2D (Phaser); thêm ?3d vào link để dùng bản 3D (Three.js). */
 async function startGame(room: Room, welcome: WelcomeMsg) {
-  const use2d = new URLSearchParams(location.search).has("2d") || !hasWebGL();
-  if (use2d) {
+  if (!use3d) {
     const [{ default: Phaser }, { GameScene }] = await Promise.all([import("phaser"), import("./GameScene")]);
     const game = new Phaser.Game({
       type: Phaser.AUTO,

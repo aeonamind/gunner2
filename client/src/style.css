@@ -463,3 +463,7 @@ button.small {
 
 body { user-select: none; -webkit-user-select: none; }
 input { user-select: text; }
+
+/* Cửa hàng: xem trước đợt sau */
+.shop-next { margin: 4px 0 8px; font-size: 14px; opacity: 0.9; }
+.shop-next b { color: #ffd54f; }

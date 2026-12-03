@@ -1,5 +1,8 @@
 import type { Room } from "@colyseus/sdk";
-import { ROUND_INFO, SHOP, WEAPONS, type CurseType, type ShopItemId } from "../../shared/config";
+import { BIOMES, ROUND_INFO, SHOP, WEAPONS, biomeForWave, type CurseType, type ShopItemId } from "../../shared/config";
+
+/** Biểu tượng quái cho dòng "Đợt sau" trong cửa hàng. */
+const ENEMY_ICON: Record<string, string> = { grunt: "🧟", shooter: "🐝", slime: "🟢", slimelet: "🔵", frog: "🐸", snail: "🐌", boss: "👹" };
 import type { BuyErrorMsg, CupSnap, Snapshot } from "../../shared/protocol";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -148,6 +151,11 @@ export class Hud {
     const others = s.players.filter((p) => p.id !== this.me);
     const readyCount = s.players.filter((p) => p.ready).length;
     $("shop-info").textContent = `💰 ${s.money} · ${Math.ceil(s.breakLeft)}s`;
+    const nextBiome = biomeForWave(s.wave + 1);
+    const biomeNote = nextBiome !== s.biome ? ` · sang ${BIOMES[nextBiome].emoji} ${BIOMES[nextBiome].name}` : "";
+    $("shop-next").innerHTML = s.next
+      ? `<b>Đợt ${s.wave + 1}:</b> ${s.next.map(([t, n]) => `${ENEMY_ICON[t] ?? "👾"}×${n}`).join(" ")}${biomeNote}`
+      : "";
 
     const key = JSON.stringify([s.money, me.upgrades, me.hp, me.hpMax, me.downed, others.map((p) => [p.id, p.name, p.curses]), me.ready, readyCount, s.players.length]);
     if (key === this.lastShop) return;

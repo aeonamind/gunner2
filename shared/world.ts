@@ -2,6 +2,8 @@
 // server gọi step() 30 lần mỗi giây, còn test gọi step() để "tua nhanh" thời gian.
 
 import {
+  BIOMES,
+  biomeForWave,
   BIG_HEAD_HIT_SCALE,
   CRATES,
   ECONOMY,
@@ -17,12 +19,14 @@ import {
   PISTOL,
   PLAYER,
   PLAYER_COLORS,
+  ROLL,
   SHOP,
   SPECIAL_WEAPONS,
   UPGRADE_EFFECT,
   WAVES,
   WEAPONS,
   CUP,
+  type Biome,
   type CurseType,
   type GameMode,
   type RoundKind,
@@ -114,6 +118,9 @@ export interface Player {
   skin: Skin;
   /** Số thứ tự input mới nhất server đã nhận (client dùng để dự đoán chuyển động). */
   inputSeq: number;
+  /** Lăn né: thời gian còn lại của cú lăn, và hồi chiêu. */
+  rollT: number;
+  rollCd: number;
 }
 
 export interface Enemy {
@@ -131,6 +138,12 @@ export interface Enemy {
   lastHitBy: string | null;
   stun: number;
   possessedBy: string | null;
+  /** Chiêu của quái thường: ếch "windup" → "leap", ốc "shell". Rỗng = bình thường. */
+  act: "" | "windup" | "leap" | "shell";
+  actT: number;
+  actCd: number;
+  dirX: number;
+  dirY: number;
   /** Chỉ dùng cho boss. */
   boss?: {
     state: "chase" | "rollWindup" | "roll" | "castWindup";
@@ -141,7 +154,7 @@ export interface Enemy {
   };
 }
 
-export type ProjectileKind = "pistol" | "enemy" | "chicken" | "slipper" | "magnet" | "swap";
+export type ProjectileKind = "pistol" | "enemy" | "chicken" | "slipper" | "magnet" | "swap" | "water" | "cracker";
 
 export interface Bullet {
   id: number;
@@ -158,6 +171,8 @@ export interface Bullet {
   returning: boolean;
   /** Dép xuyên qua mục tiêu: nhớ ai đã bị đập ở lượt bay này. */
   hit: (string | number)[];
+  /** Đạn quái: id con quái đã bắn (không tự trúng mình). */
+  src?: number;
 }
 
 export interface Crate {
@@ -198,7 +213,7 @@ export type GameEvent =
   | { type: "crate"; x: number; y: number }
   | { type: "pickup"; id: string; weapon: WeaponType }
   | { type: "ammoOut"; id: string }
-  | { type: "explode"; x: number; y: number }
+  | { type: "explode"; x: number; y: number; r?: number; kind?: "cracker" }
   | { type: "speaker"; by: string; x: number; y: number }
   | { type: "swap"; by: string; x1: number; y1: number; x2: number; y2: number }
   | { type: "slipperCatch"; id: string; x: number; y: number }
@@ -207,6 +222,10 @@ export type GameEvent =
   | { type: "bought"; by: string; item: ShopItemId }
   | { type: "cursed"; target: string; curse: CurseType } // ẩn danh: không có người mua
   | { type: "emote"; id: string; emote: number }
+  | { type: "roll"; id: string }
+  | { type: "frogWindup"; id: number }
+  | { type: "shell"; id: number }
+  | { type: "split"; x: number; y: number }
   | { type: "boo"; id: string; x: number; y: number }
   // Báo Thủ Cup
   | { type: "round"; roundNo: number; kind: RoundKind }
@@ -230,6 +249,8 @@ export interface World {
   waveState: "break" | "spawning";
   waveTimer: number;
   spawnQueue: EnemyType[];
+  /** Quái của đợt tiếp theo, chọn sẵn từ lúc nghỉ để cửa hàng cho xem trước. */
+  nextQueue: EnemyType[];
   spawnCd: number;
   players: Map<string, Player>;
   enemies: Enemy[];
@@ -242,6 +263,8 @@ export interface World {
   stats: Record<string, Stats>;
   events: GameEvent[];
   nextId: number;
+  /** Quái mọc ra giữa tick (slime tách đôi) — thêm vào sau khi xử lý đạn để không bị chính vụ nổ đó trúng luôn. */
+  spawnLater: { type: EnemyType; x: number; y: number; kx: number; ky: number }[];
 }
 
 export interface WorldOptions {
@@ -264,6 +287,7 @@ export function createWorld(opts: WorldOptions = {}): World {
     waveState: "break",
     waveTimer: 0,
     spawnQueue: [],
+    nextQueue: [],
     spawnCd: 0,
     players: new Map(),
     enemies: [],
@@ -276,6 +300,7 @@ export function createWorld(opts: WorldOptions = {}): World {
     stats: {},
     events: [],
     nextId: 1,
+    spawnLater: [],
   };
 }
 
@@ -327,6 +352,8 @@ export function addPlayer(w: World, id: string, name = "Gunner", pos?: Vec): Pla
     spectator: false,
     skin: w.players.size % 2 ? "bun" : "gummy",
     inputSeq: 0,
+    rollT: 0,
+    rollCd: 0,
   };
   w.players.set(id, p);
   w.stats[id] ??= emptyStats();
@@ -367,6 +394,7 @@ export function startGame(w: World, mode: GameMode = "survival") {
   w.waveState = "break";
   w.waveTimer = WAVES.firstBreak;
   w.spawnQueue = [];
+  w.nextQueue = [];
   w.enemies = [];
   w.bullets = [];
   w.warnings = [];
@@ -413,6 +441,7 @@ export function backToLobby(w: World) {
   w.bullets = [];
   w.warnings = [];
   w.spawnQueue = [];
+  w.nextQueue = [];
   w.crates = [];
   w.crateTimer = CRATES.firstDelay;
   w.wave = 0;
@@ -481,6 +510,22 @@ export function emote(w: World, playerId: string, n: number) {
   w.events.push({ type: "emote", id: p.id, emote: n });
 }
 
+/** Lăn né theo hướng đang chạy (đứng yên thì theo hướng ngắm). Lăn cũng hủy luôn cú văng đang dính. */
+export function roll(w: World, playerId: string) {
+  const p = w.players.get(playerId);
+  if (!p || p.state !== "alive" || p.rollCd > 0 || isFrozen(w)) return;
+  if (w.phase === "gameover" || w.phase === "victory") return;
+  const m = moveInput(p);
+  const dir = m.x === 0 && m.y === 0 ? { x: Math.cos(p.aim), y: Math.sin(p.aim) } : m;
+  p.kx = dir.x * ROLL.impulse;
+  p.ky = dir.y * ROLL.impulse;
+  p.rollT = ROLL.time;
+  p.rollCd = ROLL.cooldown;
+  w.events.push({ type: "roll", id: p.id });
+}
+
+export const isRolling = (p: Player) => p.rollT > 0;
+
 // ───────────────────────────── Vòng lặp chính ─────────────────────────────
 
 export function step(w: World, dt: number) {
@@ -493,6 +538,7 @@ export function step(w: World, dt: number) {
   updatePlayers(w, dt);
   updateEnemies(w, dt);
   moveBullets(w, dt, true);
+  flushSpawns(w);
   if (!isFrozen(w)) updateCrates(w, dt);
   if (w.phase === "playing") {
     if (w.mode === "cup") {
@@ -505,6 +551,19 @@ export function step(w: World, dt: number) {
 }
 
 // ───────────────────────────── Người chơi ─────────────────────────────
+
+/** Bối cảnh hiện tại: Sinh tồn đổi theo đợt; Cup thì vòng Sân Băng là tuyết, còn lại là cỏ. */
+export function currentBiome(w: World): Biome {
+  if (w.mode === "cup") return w.phase === "playing" && w.cup?.kind === "ice" ? "snow" : "grass";
+  if (w.phase === "lobby") return "grass";
+  return biomeForWave(Math.max(1, w.wave));
+}
+
+/** Hệ số ma sát knockback (băng/tuyết trơn → nhỏ hơn 1 → văng xa hơn). */
+export function frictionMul(w: World): number {
+  if (w.mode === "cup" && w.phase === "playing" && w.cup?.kind === "ice") return CUP.ice.friction;
+  return BIOMES[currentBiome(w)].friction;
+}
 
 export const alivePlayers = (w: World) => [...w.players.values()].filter((p) => p.state === "alive");
 
@@ -519,7 +578,7 @@ function moveInput(p: Player): Vec {
 }
 
 function updatePlayers(w: World, dt: number) {
-  const decay = Math.exp(-KNOCKBACK_FRICTION * dt);
+  const decay = Math.exp(-KNOCKBACK_FRICTION * frictionMul(w) * dt);
 
   for (const p of w.players.values()) p.reviving = false;
   const frozen = isFrozen(w);
@@ -529,6 +588,8 @@ function updatePlayers(w: World, dt: number) {
     p.fireCd = Math.max(0, p.fireCd - dt);
     p.emoteCd = Math.max(0, p.emoteCd - dt);
     p.possessCd = Math.max(0, p.possessCd - dt);
+    p.rollT = Math.max(0, p.rollT - dt);
+    p.rollCd = Math.max(0, p.rollCd - dt);
     p.aim = p.input.aim;
 
     if (p.state === "downed") {
@@ -571,7 +632,7 @@ function updatePlayers(w: World, dt: number) {
 
   // Bắn (sau khi tính xem ai đang bận hồi sinh)
   for (const p of alive) {
-    if (frozen || p.state !== "alive" || !p.input.fire || p.reviving || p.fireCd > 0) continue;
+    if (frozen || p.state !== "alive" || !p.input.fire || p.reviving || p.fireCd > 0 || isRolling(p)) continue;
     fireWeapon(w, p);
   }
 }
@@ -614,6 +675,7 @@ function downPlayer(w: World, p: Player, cause: "enemy" | "pit", by: string | nu
   p.revive = 0;
   p.downedTime = 0;
   p.kx = p.ky = 0;
+  p.rollT = 0;
   p.input.fire = false;
   p.weapon = "pistol"; // chết là rơi mất vũ khí xịn
   p.ammo = 0;
@@ -630,7 +692,7 @@ function downPlayer(w: World, p: Player, cause: "enemy" | "pit", by: string | nu
 
 /** Trả về true nếu thực sự trúng đòn (không đang bất tử). */
 function damagePlayer(w: World, p: Player, dmg: number, kbX: number, kbY: number): boolean {
-  if (p.state !== "alive" || p.invuln > 0) return false;
+  if (p.state !== "alive" || p.invuln > 0 || isRolling(p)) return false;
   p.kx += kbX;
   p.ky += kbY;
   if (w.phase === "lobby") return true; // sảnh chờ: chỉ văng, không mất máu
@@ -643,6 +705,7 @@ function damagePlayer(w: World, p: Player, dmg: number, kbX: number, kbY: number
 
 /** Đẩy một người chơi (không gây sát thương). Ghi công cho người đẩy để tính "Sát Thủ Đồng Đội". */
 function pushPlayer(w: World, target: Player, by: string | null, kx: number, ky: number, countFriendly = true) {
+  if (isRolling(target)) return; // đang lăn: không ai đẩy được
   target.kx += kx;
   target.ky += ky;
   if (by && by !== target.id) {
@@ -659,7 +722,7 @@ function fireDelay(p: Player): number {
   return base * (1 - UPGRADE_EFFECT.fireRatePerLevel * p.upgrades.fireRate);
 }
 
-const RECOIL: Record<WeaponType, number> = { pistol: PISTOL.recoil, chicken: 60, slipper: 90, speaker: 0, magnet: 60, swap: 0 };
+const RECOIL: Record<WeaponType, number> = { pistol: PISTOL.recoil, chicken: 60, slipper: 90, speaker: 0, magnet: 60, swap: 0, water: 14, cracker: 50 };
 
 function newBullet(w: World, b: Omit<Bullet, "id" | "age" | "returning" | "hit">): Bullet {
   const bullet: Bullet = { ...b, id: w.nextId++, age: 0, returning: false, hit: [] };
@@ -690,6 +753,17 @@ function fireWeapon(w: World, p: Player) {
     case "speaker":
       speakerBlast(w, p);
       break;
+    case "water": {
+      const W = WEAPONS.water;
+      const a = p.aim + (w.rng.next() - 0.5) * 2 * W.spread;
+      newBullet(w, { kind: "water", team: "player", owner: p.id, x: mx, y: my, vx: Math.cos(a) * W.speed, vy: Math.sin(a) * W.speed, life: W.life });
+      break;
+    }
+    case "cracker": {
+      const C = WEAPONS.cracker;
+      newBullet(w, { kind: "cracker", team: "player", owner: p.id, x: mx, y: my, vx: dx * C.speed, vy: dy * C.speed, life: C.fuse });
+      break;
+    }
   }
 
   // Lực giật: đẩy người bắn lùi về phía sau
@@ -848,6 +922,11 @@ export function spawnEnemy(w: World, type: EnemyType, x: number, y: number): Ene
     lastHitBy: null,
     stun: 0,
     possessedBy: null,
+    act: "",
+    actT: 0,
+    actCd: type === "frog" ? ENEMIES.frog.leapCooldown * 0.5 : 0,
+    dirX: 0,
+    dirY: 0,
   };
   if (type === "boss") {
     e.boss = { state: "chase", timer: 0, abilityCd: ENEMIES.boss.abilityCooldown, dirX: 0, dirY: 0 };
@@ -867,6 +946,8 @@ function possessedVelocity(w: World, e: Enemy, ghostOwner: Player): Vec {
       e.fireCd = ENEMIES.shooter.fireDelay / 2;
       enemyBullet(w, e, dx, dy, ENEMIES.shooter.bulletSpeed);
       w.events.push({ type: "enemyShot", x: e.x, y: e.y });
+    } else if (e.type === "frog" && e.act === "" && e.actCd <= 0) {
+      startFrogWindup(w, e, dx, dy);
     } else if (e.type === "boss" && e.boss && e.boss.abilityCd <= 0) {
       for (let i = 0; i < 8; i++) {
         const a = (Math.PI * 2 * i) / 8;
@@ -876,11 +957,12 @@ function possessedVelocity(w: World, e: Enemy, ghostOwner: Player): Vec {
       w.events.push({ type: "enemyShot", x: e.x, y: e.y });
     }
   }
+  if (e.act !== "") return { x: 0, y: 0 };
   return { x: m.x * speed, y: m.y * speed };
 }
 
 function updateEnemies(w: World, dt: number) {
-  const decay = Math.exp(-KNOCKBACK_FRICTION * dt);
+  const decay = Math.exp(-KNOCKBACK_FRICTION * frictionMul(w) * dt);
 
   for (const e of w.enemies) {
     e.contactCd = Math.max(0, e.contactCd - dt);
@@ -896,6 +978,7 @@ function updateEnemies(w: World, dt: number) {
     } else if (ghostOwner && e.possessedBy) {
       e.fireCd -= dt;
       if (e.boss) e.boss.abilityCd -= dt;
+      tickAct(w, e, dt);
       const v = possessedVelocity(w, e, ghostOwner);
       vx = v.x;
       vy = v.y;
@@ -904,9 +987,17 @@ function updateEnemies(w: World, dt: number) {
       if (target) {
         const toT = norm(target.x - e.x, target.y - e.y);
         const d = dist(target, e);
-        if (e.type === "grunt") {
-          vx = toT.x * ENEMIES.grunt.speed;
-          vy = toT.y * ENEMIES.grunt.speed;
+        if (e.type === "grunt" || e.type === "slime" || e.type === "slimelet") {
+          const sp = ENEMIES[e.type].speed;
+          vx = toT.x * sp;
+          vy = toT.y * sp;
+        } else if (e.type === "frog" || e.type === "snail") {
+          tickAct(w, e, dt);
+          if (e.type === "frog" && e.act === "" && e.actCd <= 0 && d <= ENEMIES.frog.leapRange) startFrogWindup(w, e, toT.x, toT.y);
+          if (e.act === "") {
+            vx = toT.x * ENEMIES[e.type].speed;
+            vy = toT.y * ENEMIES[e.type].speed;
+          }
         } else if (e.type === "shooter") {
           const S = ENEMIES.shooter;
           if (d > S.keepDistance + 40) {
@@ -937,8 +1028,10 @@ function updateEnemies(w: World, dt: number) {
     e.x += (vx + e.kx) * dt;
     e.y += (vy + e.ky) * dt;
     const kbSpeed = len(e.kx, e.ky);
-    e.kx *= decay;
-    e.ky *= decay;
+    const d2 = e.act === "shell" ? Math.exp(-KNOCKBACK_FRICTION * ENEMIES.snail.shellFriction * dt) : decay;
+    e.kx *= d2;
+    e.ky *= d2;
+    if (e.act === "shell" && kbSpeed > ENEMIES.snail.bowlSpeed) bowl(w, e);
     keepInArena(w, e, e.radius);
     for (const pl of w.map.pillars) pushOut(e, e.radius, pl);
 
@@ -969,17 +1062,75 @@ function updateEnemies(w: World, dt: number) {
   for (const e of w.enemies) {
     if (e.contactCd > 0 || e.stun > 0) continue;
     const def = ENEMIES[e.type];
+    const kb = e.act === "leap" ? ENEMIES.frog.leapKnockback : def.contactKnockback;
     for (const p of w.players.values()) {
-      if (p.state !== "alive" || p.invuln > 0) continue;
+      if (p.state !== "alive" || p.invuln > 0 || isRolling(p)) continue;
       if (dist(p, e) > PLAYER.radius + e.radius) continue;
       const away = norm(p.x - e.x, p.y - e.y);
-      if (damagePlayer(w, p, def.contactDamage, away.x * def.contactKnockback, away.y * def.contactKnockback)) {
+      if (damagePlayer(w, p, def.contactDamage, away.x * kb, away.y * kb)) {
         if (e.possessedBy && w.stats[e.possessedBy]) w.stats[e.possessedBy].ghostHits++;
       }
       e.contactCd = def.contactCooldown;
       break;
     }
   }
+}
+
+/** Đếm giờ chiêu của ếch/ốc (đứng yên khi bị choáng nên chỉ gọi lúc không choáng). */
+function tickAct(w: World, e: Enemy, dt: number) {
+  e.actCd = Math.max(0, e.actCd - dt);
+  if (e.act === "") return;
+  e.actT -= dt;
+  if (e.actT > 0) return;
+  if (e.act === "windup") {
+    // Phóng = xung lực như bị bắn văng → bay qua hố là rơi
+    const F = ENEMIES.frog;
+    e.act = "leap";
+    e.actT = F.leapTime;
+    e.kx = e.dirX * F.leapImpulse;
+    e.ky = e.dirY * F.leapImpulse;
+  } else {
+    if (e.act === "leap") e.actCd = ENEMIES.frog.leapCooldown;
+    e.act = "";
+  }
+}
+
+function startFrogWindup(w: World, e: Enemy, dx: number, dy: number) {
+  e.act = "windup";
+  e.actT = ENEMIES.frog.windup;
+  e.dirX = dx;
+  e.dirY = dy;
+  w.events.push({ type: "frogWindup", id: e.id });
+}
+
+/** Vỏ ốc trượt nhanh: húc văng quái và người trên đường (như bowling). */
+function bowl(w: World, shell: Enemy) {
+  const S = ENEMIES.snail;
+  if (shell.contactCd > 0) return;
+  const dir = norm(shell.kx, shell.ky);
+  for (const e of w.enemies) {
+    if (e === shell || e.hp <= 0 || dist(e, shell) > e.radius + shell.radius) continue;
+    e.kx += dir.x * S.bowlKnockback;
+    e.ky += dir.y * S.bowlKnockback;
+    if (shell.lastHitBy) e.lastHitBy = shell.lastHitBy;
+    hurtEnemy(w, e, 1, shell.lastHitBy, false);
+    shell.contactCd = 0.25;
+    w.events.push({ type: "hit", x: e.x, y: e.y });
+  }
+  for (const p of alivePlayers(w)) {
+    if (dist(p, shell) > PLAYER.radius + shell.radius) continue;
+    pushPlayer(w, p, shell.lastHitBy, dir.x * S.bowlKnockback, dir.y * S.bowlKnockback, false);
+    shell.contactCd = 0.25;
+  }
+}
+
+function flushSpawns(w: World) {
+  for (const s of w.spawnLater) {
+    const e = spawnEnemy(w, s.type, s.x, s.y);
+    e.kx = s.kx;
+    e.ky = s.ky;
+  }
+  w.spawnLater = [];
 }
 
 function updateBoss(w: World, e: Enemy, toT: Vec, d: number, dt: number): Vec {
@@ -1042,14 +1193,21 @@ function enemyBullet(w: World, e: Enemy, dx: number, dy: number, speed: number) 
     vx: dx * speed,
     vy: dy * speed,
     life: ENEMY_BULLET.life,
+    src: e.id,
   });
 }
 
 /** Trừ máu quái; chết thì tính công. */
 function hurtEnemy(w: World, e: Enemy, dmg: number, by: string | null, byChicken: boolean) {
   if (e.hp <= 0) return;
-  e.hp -= dmg;
   if (by) e.lastHitBy = by;
+  if (e.type === "snail") {
+    if (e.act === "shell") return; // trong vỏ: miễn sát thương (nhưng vẫn bị đẩy)
+    e.act = "shell";
+    e.actT = ENEMIES.snail.shellTime;
+    w.events.push({ type: "shell", id: e.id });
+  }
+  e.hp -= dmg;
   if (e.hp <= 0) killEnemy(w, e, by, false, byChicken);
 }
 
@@ -1067,6 +1225,14 @@ function killEnemy(w: World, e: Enemy, by: string | null, fell: boolean, byChick
   if (w.phase === "playing" && w.mode === "survival") w.money += ECONOMY.killReward[e.type];
   if (w.mode === "cup") cupEnemyKilled(w, by);
   w.events.push({ type: "enemyDied", enemyType: e.type, x: e.x, y: e.y, fell });
+  if (e.type === "slime" && !fell) {
+    const S = ENEMIES.slime;
+    for (let i = 0; i < S.splitInto; i++) {
+      const a = w.rng.next() * Math.PI * 2;
+      w.spawnLater.push({ type: "slimelet", x: e.x + Math.cos(a) * 8, y: e.y + Math.sin(a) * 8, kx: Math.cos(a) * S.splitImpulse, ky: Math.sin(a) * S.splitImpulse });
+    }
+    w.events.push({ type: "split", x: e.x, y: e.y });
+  }
 }
 
 // ───────────────────────────── Đạn & các loại "đạn" kỳ quặc ─────────────────────────────
@@ -1090,6 +1256,8 @@ function moveBullets(w: World, dt: number, collide: boolean) {
       alive = updateChicken(w, b, dt);
     } else if (b.kind === "slipper") {
       alive = updateSlipper(w, b, dt);
+    } else if (b.kind === "cracker") {
+      alive = updateCracker(w, b, dt);
     } else {
       alive = updateStraightBullet(w, b, dt);
     }
@@ -1114,15 +1282,16 @@ function updateStraightBullet(w: World, b: Bullet, dt: number): boolean {
     const t = segmentCircleHit(a, to, pl, pl.r);
     if (t !== null) consider({ t, kind: "pillar" });
   }
-  if (b.team === "player") {
+  {
+    // Đạn quái cũng trúng quái khác (trừ con đã bắn) — luật văng áp dụng cho tất cả
     for (const e of w.enemies) {
-      if (e.hp <= 0) continue;
+      if (e.hp <= 0 || e.id === b.src) continue;
       const t = segmentCircleHit(a, to, e, e.radius + 3);
       if (t !== null) consider({ t, kind: "enemy", e });
     }
   }
   for (const p of w.players.values()) {
-    if (p.state !== "alive" || p.id === b.owner) continue;
+    if (p.state !== "alive" || p.id === b.owner || isRolling(p)) continue; // đang lăn: đạn bay xuyên qua
     const t = segmentCircleHit(a, to, p, hitRadius(p) + 2);
     if (t !== null) consider({ t, kind: "player", p });
   }
@@ -1139,8 +1308,26 @@ function updateStraightBullet(w: World, b: Bullet, dt: number): boolean {
   const dir = norm(b.vx, b.vy);
   const shooter = b.owner ? w.players.get(b.owner) : undefined;
 
+  if (b.kind === "water") {
+    // Nước: không sát thương, không hiệu ứng nổ — chỉ đẩy (đủ lâu thì quái cũng trượt xuống hố)
+    const W = WEAPONS.water;
+    if (h.kind === "enemy") {
+      const kb = h.e.type === "boss" ? W.push * 0.3 : W.push;
+      h.e.kx += dir.x * kb;
+      h.e.ky += dir.y * kb;
+      if (b.owner) h.e.lastHitBy = b.owner;
+    } else if (h.kind === "player") {
+      pushPlayer(w, h.p, b.owner, dir.x * W.push, dir.y * W.push, false);
+    }
+    return false;
+  }
+
   if (h.kind === "enemy") {
-    if (b.kind === "swap" && shooter?.state === "alive") {
+    if (b.team === "enemy") {
+      h.e.kx += dir.x * ENEMY_BULLET.enemyKnockback;
+      h.e.ky += dir.y * ENEMY_BULLET.enemyKnockback;
+      hurtEnemy(w, h.e, ENEMY_BULLET.damage, null, false);
+    } else if (b.kind === "swap" && shooter?.state === "alive") {
       swapPositions(w, shooter, h.e);
     } else if (b.kind === "magnet" && shooter) {
       const toShooter = norm(shooter.x - h.e.x, shooter.y - h.e.y);
@@ -1222,21 +1409,57 @@ function updateChicken(w: World, b: Bullet, dt: number): boolean {
 
 function explodeChicken(w: World, b: Bullet) {
   const C = WEAPONS.chicken;
+  blast(w, b, C.explodeRadius, C.damage, C.knockback, b.owner, true);
+  w.events.push({ type: "explode", x: b.x, y: b.y });
+}
+
+/** Vụ nổ: sát thương + hất văng quái, hất văng người chơi (kể cả người ném). */
+function blast(w: World, at: Vec, radius: number, damage: number, knockback: number, owner: string | null, byChicken: boolean) {
   for (const e of w.enemies) {
-    const d = dist(e, b);
-    if (e.hp <= 0 || d > C.explodeRadius + e.radius) continue;
-    const away = d === 0 ? { x: 1, y: 0 } : norm(e.x - b.x, e.y - b.y);
-    e.kx += away.x * C.knockback;
-    e.ky += away.y * C.knockback;
-    hurtEnemy(w, e, C.damage, b.owner, true);
+    const d = dist(e, at);
+    if (e.hp <= 0 || d > radius + e.radius) continue;
+    const away = d === 0 ? { x: 1, y: 0 } : norm(e.x - at.x, e.y - at.y);
+    const kb = e.type === "boss" ? knockback * 0.3 : knockback;
+    e.kx += away.x * kb;
+    e.ky += away.y * kb;
+    hurtEnemy(w, e, damage, owner, byChicken);
   }
   for (const p of alivePlayers(w)) {
-    const d = dist(p, b);
-    if (d > C.explodeRadius) continue;
-    const away = d === 0 ? { x: 1, y: 0 } : norm(p.x - b.x, p.y - b.y);
-    pushPlayer(w, p, b.owner, away.x * C.knockback, away.y * C.knockback);
+    const d = dist(p, at);
+    if (d > radius) continue;
+    const away = d === 0 ? { x: 1, y: 0 } : norm(p.x - at.x, p.y - at.y);
+    pushPlayer(w, p, owner, away.x * knockback, away.y * knockback);
   }
-  w.events.push({ type: "explode", x: b.x, y: b.y });
+}
+
+/** Pháo Tết: lăn chậm dần, chạm quái hoặc hết ngòi thì nổ ĐÙNG + mấy tiếng TẠCH xung quanh. */
+function updateCracker(w: World, b: Bullet, dt: number): boolean {
+  const C = WEAPONS.cracker;
+  const drag = Math.exp(-C.drag * dt);
+  b.vx *= drag;
+  b.vy *= drag;
+  b.x += b.vx * dt;
+  b.y += b.vy * dt;
+  if (b.x < 10 || b.x > w.map.width - 10) b.vx = -b.vx;
+  if (b.y < 10 || b.y > w.map.height - 10) b.vy = -b.vy;
+  b.x = clamp(b.x, 10, w.map.width - 10);
+  b.y = clamp(b.y, 10, w.map.height - 10);
+  for (const pl of w.map.pillars) pushOut(b, 8, pl);
+  // Rơi hố / xuống nước: xịt
+  if (w.map.pits.some((pt) => dist(b, pt) < pt.r) || !onGround(w, b.x, b.y)) return false;
+  if (b.life <= 0 || w.enemies.some((e) => e.hp > 0 && dist(e, b) < e.radius + 10)) {
+    blast(w, b, C.radius, C.damage, C.knockback, b.owner, false);
+    w.events.push({ type: "explode", x: b.x, y: b.y, r: C.radius, kind: "cracker" });
+    const start = w.rng.next() * Math.PI * 2;
+    for (let i = 0; i < C.pops; i++) {
+      const a = start + (i / C.pops) * Math.PI * 2;
+      const pop = { x: b.x + Math.cos(a) * C.popDistance, y: b.y + Math.sin(a) * C.popDistance };
+      blast(w, pop, C.popRadius, C.popDamage, C.popKnockback, b.owner, false);
+      w.events.push({ type: "explode", x: pop.x, y: pop.y, r: C.popRadius, kind: "cracker" });
+    }
+    return false;
+  }
+  return true;
 }
 
 /** Dép tổ ong: bay ra, quay về người ném, xuyên qua mọi thứ trên đường. */
@@ -1266,7 +1489,7 @@ function updateSlipper(w: World, b: Bullet, dt: number): boolean {
     w.events.push({ type: "hit", x: b.x, y: b.y });
   }
   for (const p of alivePlayers(w)) {
-    if (p.id === b.owner || b.hit.includes(p.id) || dist(p, b) > hitRadius(p) + 12) continue;
+    if (p.id === b.owner || isRolling(p) || b.hit.includes(p.id) || dist(p, b) > hitRadius(p) + 12) continue;
     b.hit.push(p.id);
     pushPlayer(w, p, b.owner, dir.x * S.knockback, dir.y * S.knockback);
     w.events.push({ type: "friendlyHit", by: b.owner ?? "", target: p.id, x: b.x, y: b.y });
@@ -1328,9 +1551,26 @@ export function composeWave(w: World, wave: number, playerCount: number): EnemyT
   const boss = WAVES.bossWaves.includes(wave);
   if (boss) list.push("boss");
   const count = (boss ? 2 : 4) + wave * 2 + Math.max(0, playerCount - 1) * 2;
-  const shooterChance = wave < 2 ? 0 : Math.min(0.45, 0.15 + wave * 0.04);
-  for (let i = 0; i < count; i++) list.push(w.rng.next() < shooterChance ? "shooter" : "grunt");
+  for (let i = 0; i < count; i++) list.push(pickWaveEnemy(w, wave));
   return list;
+}
+
+/** Quái mới xuất hiện dần: bắn (đợt 2+), slime (3+), ếch (4+), ốc (6+). */
+export function pickWaveEnemy(w: World, wave: number): EnemyType {
+  const weights: [EnemyType, number][] = [
+    ["grunt", 10],
+    ["shooter", wave < 2 ? 0 : Math.min(5, 1.5 + wave * 0.4)],
+    ["slime", wave < 3 ? 0 : 2.5],
+    ["frog", wave < 4 ? 0 : 2.5],
+    ["snail", wave < 6 ? 0 : 1.5],
+  ];
+  const total = weights.reduce((s, [, n]) => s + n, 0);
+  let r = w.rng.next() * total;
+  for (const [type, n] of weights) {
+    r -= n;
+    if (r < 0) return type;
+  }
+  return "grunt";
 }
 
 function updateWaves(w: World, dt: number) {
@@ -1338,10 +1578,13 @@ function updateWaves(w: World, dt: number) {
     // Ai cũng bấm Sẵn sàng → vào luôn (còn 1s cho kịp thở)
     const alive = alivePlayers(w);
     if (alive.length > 0 && alive.every((p) => p.ready)) w.waveTimer = Math.min(w.waveTimer, 1);
+    // Chọn sẵn quái đợt sau để cửa hàng cho xem trước
+    if (w.nextQueue.length === 0) w.nextQueue = composeWave(w, w.wave + 1, w.players.size);
     w.waveTimer -= dt;
     if (w.waveTimer > 0) return;
     w.wave++;
-    w.spawnQueue = composeWave(w, w.wave, w.players.size);
+    w.spawnQueue = w.nextQueue;
+    w.nextQueue = [];
     w.waveState = "spawning";
     w.spawnCd = 0;
     for (const p of w.players.values()) p.ready = false;

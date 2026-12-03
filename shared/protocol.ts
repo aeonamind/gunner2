@@ -2,10 +2,10 @@
 
 import type { Award, CurseReveal } from "./awards";
 import { CUP } from "./config";
-import type { CurseType, GameMode, RoundKind, ShopItemId, Skin, UpgradeType, WeaponType } from "./config";
+import type { Biome, CurseType, EnemyType, GameMode, RoundKind, ShopItemId, Skin, UpgradeType, WeaponType } from "./config";
 import type { RoundResult } from "./cup";
 import type { MapDef, MapId } from "./map";
-import { isShopOpen, type GameEvent, type Phase, type PlayerInput, type ProjectileKind, type World } from "./world";
+import { currentBiome, frictionMul, isShopOpen, type GameEvent, type Phase, type PlayerInput, type ProjectileKind, type World } from "./world";
 
 export const ROOM_NAME = "game";
 
@@ -23,6 +23,7 @@ export interface ClientMessages {
   buy: BuyMsg;
   ready: { ready: boolean };
   emote: { emote: number };
+  roll: void;
 }
 
 export interface BuyMsg {
@@ -69,6 +70,9 @@ export interface PlayerSnap {
   /** Knockback hiện tại [kx, ky] và input cuối server đã xử lý — để client dự đoán chuyển động của chính mình. */
   k: [kx: number, ky: number];
   ack: number;
+  /** Đang lăn né / lăn được chưa (hết hồi chiêu). */
+  roll: boolean;
+  rollReady: boolean;
 }
 
 export interface CupSnap {
@@ -100,12 +104,12 @@ export interface EnemySnap {
   hp: number;
   hpMax: number;
   r: number;
-  st?: string; // trạng thái boss
+  st?: string; // trạng thái boss, hoặc chiêu của ếch/ốc ("windup" | "leap" | "shell")
   stun: boolean;
   ghost?: string; // id người chơi đang nhập hồn
 }
 
-export const PROJECTILE_CODES: ProjectileKind[] = ["pistol", "enemy", "chicken", "slipper", "magnet", "swap"];
+export const PROJECTILE_CODES: ProjectileKind[] = ["pistol", "enemy", "chicken", "slipper", "magnet", "swap", "water", "cracker"];
 
 /** Server → Client, mỗi tick */
 export interface Snapshot {
@@ -118,6 +122,11 @@ export interface Snapshot {
   breakLeft: number;
   shopOpen: boolean;
   money: number;
+  biome: Biome;
+  /** Hệ số ma sát knockback hiện tại (băng/tuyết < 1) — client dùng để dự đoán chuyển động. */
+  friction: number;
+  /** Lúc nghỉ giữa đợt: đợt sau có quái gì, bao nhiêu con. */
+  next: [type: EnemyType, count: number][] | null;
   players: PlayerSnap[];
   enemies: EnemySnap[];
   /** [id, x, y, loại (chỉ số trong PROJECTILE_CODES)] */
@@ -160,6 +169,12 @@ function cupSnap(w: World): CupSnap | null {
   };
 }
 
+function countTypes(list: EnemyType[]): [EnemyType, number][] {
+  const m = new Map<EnemyType, number>();
+  for (const t of list) m.set(t, (m.get(t) ?? 0) + 1);
+  return [...m];
+}
+
 const r1 = (n: number) => Math.round(n * 10) / 10;
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 
@@ -174,6 +189,9 @@ export function makeSnapshot(w: World, end?: { awards: Award[]; reveal: CurseRev
     breakLeft: w.phase === "playing" && w.waveState === "break" ? r1(Math.max(0, w.waveTimer)) : 0,
     shopOpen: isShopOpen(w),
     money: w.money,
+    biome: currentBiome(w),
+    friction: frictionMul(w),
+    next: isShopOpen(w) && w.nextQueue.length ? countTypes(w.nextQueue) : null,
     players: [...w.players.values()].map((p) => ({
       id: p.id,
       name: p.name,
@@ -197,6 +215,8 @@ export function makeSnapshot(w: World, end?: { awards: Award[]; reveal: CurseRev
       skin: p.skin,
       k: [r1(p.kx), r1(p.ky)],
       ack: p.inputSeq,
+      roll: p.rollT > 0,
+      rollReady: p.rollCd <= 0,
     })),
     enemies: w.enemies.map((e) => ({
       id: e.id,
@@ -206,7 +226,7 @@ export function makeSnapshot(w: World, end?: { awards: Award[]; reveal: CurseRev
       hp: e.hp,
       hpMax: e.hpMax,
       r: e.radius,
-      st: e.boss?.state,
+      st: e.boss?.state ?? (e.act || undefined),
       stun: e.stun > 0,
       ghost: e.possessedBy ?? undefined,
     })),
