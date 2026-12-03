@@ -1,6 +1,7 @@
 import { boot, type ColyseusTestServer } from "@colyseus/testing";
 import type { Room } from "@colyseus/sdk";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { ROUND_MAP } from "../../shared/cup";
 import type { Snapshot, WelcomeMsg } from "../../shared/protocol";
 import { app } from "../app";
 import type { GameRoom } from "../GameRoom";
@@ -142,7 +143,7 @@ describe("GameRoom (server thật, client giả lập)", () => {
     expect(s.cup!.total).toBe(2); // 3 người: 1 vòng loại + chung kết
     expect(s.cup!.stage).toBe("intro");
     expect(s.cup!.keep).toBe(2);
-    expect(s.map).toBe(s.cup!.kind === "tiles" ? "tiles" : "arena");
+    expect(s.map).toBe(ROUND_MAP[s.cup!.kind]);
     expect(s.shopOpen).toBe(false);
   });
 });
